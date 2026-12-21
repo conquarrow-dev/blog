@@ -1,19 +1,21 @@
-<!--
-SKELETON ONLY: structure + prompts for Gilad to fill in with his own words.
-Working draft path: move to posts/YYYY/MM/DD/Why_Test_Kit_Was_Built.md right before the final pandoc render & publish.
-Series: Post 1 of 3. Post 2 = inside /spec-to-ship (Mermaid sequence-diagram specs + harness). Post 3 = deliverables, /grill-deliverable, orchestration + "mission brain".
--->
+Testing in the era of AI
 
-# [Title TBD: e.g. "Why test-kit was built"]
+## Catching up
+I've been silent here for more than 2 years. Felt like blogging was futile. With the rise of AI, even early 2024 after ChatGPT got good enough - writing blog posts felt like either I'm "cheating" and using AI to write, or work hard manually, and people will still think I "cheated".\
+Well, we're way past that now. Nobody writes code anymore. And although I'm writing my own words here, you can be sure I'm using AI to catch any typos/grammer mistake, fact checking, etc'… And no, I do not consider that as "cheating" anymore.
 
-## Intro / personal catch-up
+Lots has changed. It's not the same world as it was last time I posted on the blog. And so has the way I work, which obviously also changed dramatically. This blog serves as a testemony to my favorite language: Scala. \
+I no longer code in Scala.\
+As a matter of fact, I no longer code… AI does.\
+And AI can code in any language. I happen to work at a node.js/typescript shop these days. So that's what my coding agent writes.
 
-- [ ] Long hiatus since the last post (Estimations, June 2024)
-- [ ] Doubts about blogging in today's era of massive AI-generated slop content
-- [ ] Update: love Scala, but the market had its say; in the past ~2 years switched to other languages, mainly Node.js / TypeScript
-- [ ] Tease: that Scala background comes back later (Akka/Pekko stream-test-kit inspiration)
+This post is planned to be the first part of a 3-posts-series on how I work with AI nowadays. And why.
 
 ## The problem: AI slop code and the broken testing pyramid
+When we first started to use AI to write code, it was simple. Write the function name, hit `tab`, and get the function body auto completed. If it was a more complicated function, writing a comment describing what the function does usualy did the trick. This was still coding. But as time passed, and coding agents became more capable, people started writing whole features with one-shot prompting. The agents happily wrote thousands lines of code, tests, infra, and the coding agent loop made sure the build stayed green. Reviews became a beaurucratic rubber stamp, since no human can keep up with the code generation speed. And for a brief moment, we were happily living in that illusion.\
+What a big fat lie it was.\
+There are no silver bullets!\
+We keep re-learning that lesson… As you might have guessed, slop started piling up. Agents started solving the wrong problems. We humans lost track of where we are, or where we're going. But what can we do if no one wants to write, nor read the code anymore? Other means of intent alignment were needed.
 
 - [ ] Slop code became a real issue; needed strong guarantees on whatever we shipped
 - [ ] "Slop looks right": code (and its tests) can look plausible while doing the wrong thing
