@@ -1,21 +1,31 @@
 Testing in the era of AI
 
 ## Catching up
-I've been silent here for over two years. Once ChatGPT got good enough in early 2024, blogging felt futile—either I'd "cheat" and let AI write, or do the work myself and have people assume I "cheated" anyway.\
-Well, AI is just table stakes now. Nobody writes code anymore either. I'm writing my own words here, though I definitely use AI for typos, grammar mistakes, and fact-checking—and no, I don't call that "cheating" anymore.
+I've been silent here for over two years. Perhaps because of the rise of AI[^footnote1]…\
+Well, AI is just table stakes now. I'm writing my own words here, but you can bet this post is AI-assisted!
 
-It's a different world since my last post, and the way I work changed with it. This blog is a testimony to my favorite language: Scala.\
+Lots have changed in those last couple of years. And I'm no exception. This blog is a testimony to my favorite language: Scala.\
 I no longer code in Scala.\
-As a matter of fact, I no longer code… AI does.\
-And AI can code in any language. I work at a Node.js/TypeScript shop these days, so that's what my coding agent writes.
+As a matter of fact, I no longer code…
 
-This is the first of a 3-post series on how I work with AI nowadays—and why. We'll start with testing, and why I built `@hochgi/test-kit`.
+The AI does.
 
-## The problem: AI slop code and the broken testing pyramid
-When we first started using AI to write code, it was simple. Write the function name, hit `tab`, and get the function body autocompleted. For a more complicated function, writing a comment describing what it does usually did the trick. This was still coding. But as time passed and coding agents became more capable, people started writing whole features with one-shot prompting. The agents happily wrote thousands of lines of code, tests, and infra, and the agent loop made sure the build stayed green. Reviews became a bureaucratic rubber stamp, since no human could keep up with the code generation speed. And for a brief moment, we were happily living in that illusion.\
+And AI can code in any language. I happen to work at a Node.js/TypeScript shop these days, so that's what my coding agent writes.
+
+In this blog post, I'll share some insights I learned the hard way, and tell you about `test-kit` - an OSS project I've built to help me get much better alignment with agentic coding. This post is planned to be the first of a 3-post series on how I work with AI nowadays, and why. And this first stand alone post focuses on `@hochgi/test-kit`.
+
+## Another testing lib? Really…?
+No. `test-kit` is not another lib. I actually looked for something that does what it does, and tried to avoid writing something like this on my own - but nothing like that exists yet. But before I'll tell you what it is, lets talk about what it tries to solve first.
+
+When we first started using AI to write code, it was simple. Write the function name, hit `tab`, and get the function body autocompleted. For a more complicated function, writing a comment describing what it does usually did the trick. But as time passed and coding agents became more capable, people started writing whole features with one-shot prompting. The agents happily wrote thousands of lines of code, tests, and infra, and the agent loop made sure the build stayed green and build percieved as "good". Reviews became a bureaucratic rubber stamp, since no human could keep up with the code generation speed. And for a brief moment, we were happily living in that illusion.
+
 What a big fat lie it was.\
 There are no silver bullets!\
-We keep re-learning that lesson… As you might have guessed, slop started piling up. Agents started solving the wrong problems. We humans lost track of where we were, or where we were going. But what can we do if no one wants to write or read code anymore? Other means of intent alignment were needed.
+We keep re-learning that lesson…
+
+As you might have guessed, slop started piling up. Agents started solving the wrong problems. We humans lost track of where we were, or where we were going. But what can we do if no one wants to write or read code anymore? Other means of intent alignment were needed.\
+Means such as: treat component as blackboxes. Don't look inside. Assume that for a small enough, well encapsulated component the agent will do a decent work. Then try to tear it apart in tests at the seams level.\
+I realized I'm looking for a good way to write blackbox tests, or component tests[^footnote2].
 
 - [ ] Slop code became a real issue; needed strong guarantees on whatever we shipped
 - [ ] "Slop looks right": code (and its tests) can look plausible while doing the wrong thing
@@ -88,3 +98,9 @@ Source: https://github.com/hochgi/test-kit (docs/concepts.md has the mental mode
 
 - [ ] Testing alone isn't enough; a harness that uses it well was needed
 - [ ] Next post: inside /spec-to-ship, and how test-kit enabled SPECs as Mermaid sequence diagrams covered by component tests
+
+
+
+[^footnote1]: Since once ChatGPT got good enough in early 2024, blogging felt futile—either I'd "cheat" and let AI write, or do the work myself and have people assume I "cheated" anyway. Or, more likely, because I'm lazy and a hopeless procrastinator 😅
+
+[^footnote2]: And intent alignment - but I've saving that part to the next post 😉
