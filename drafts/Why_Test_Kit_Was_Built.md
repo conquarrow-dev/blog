@@ -45,6 +45,8 @@ A component test is a black-box test of a component in isolation. In a nutshell:
 - **Focus on behavior:** care about what the component does, not about its internal method calls or structure.
 - **Realistic & lightweight:** more realistic than a unit test, but lighter than an end-to-end environment.
 
+![A component treated as a black box with varied input and output boundaries](https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/component_blackbox.png)
+
 [Martin Fowler defines a component test](https://martinfowler.com/bliki/ComponentTest.html) as a test that limits its scope to a portion of the system, usually by driving it through internal code interfaces and using [test doubles](https://martinfowler.com/bliki/TestDouble.html) to isolate it from other components. That's the isolation part. The black-box part is what matters here: the test doesn't care how the component is built inside, only what goes in and what comes out.
 
 The nice thing is that this sits right where the pyramid trade-off hurts. A component is big enough that its behavior means something, and small enough that we can isolate it and test it quickly. But "in isolation" can mean different things, and that's where the two flavors of component testing come in.
@@ -69,6 +71,8 @@ Cons:
 - That throughput comes at the expense of resources. Running everything in parallel in the cloud costs money, and once you have enough components, running locally is not feasible at the level of parallelism that makes the speed gain worth it.
 - The tests work at the infra (wire/network) level, so handling low-level interactions gets verbose.
 
+![External component testing: the black-box component wired over external conduits to external fake dependencies](https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/component_external_testing.png)
+
 **Internal component testing** runs the component in-process, and fakes its boundary dependencies directly at the application seam.
 
 Pros:
@@ -82,6 +86,8 @@ Cons:
 
 - The code is not agnostic. It must be shaped in a certain way (hexagonal architecture, dependency injection at component boundaries, and the Goldilocks principle on dependency interfaces). More on that in the next section.
 - I couldn't find a TypeScript framework for this kind of probe-driven, in-process component testing. Hence why I built test-kit!
+
+![Internal component testing: the same component with modular plugs at its ports wired to an in-process test control panel and fake clock](https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/component_internal_testing.png)
 
 To be clear, both approaches are black-box from the test's point of view. The difference is where the fakes plug in. External tests fake the network, so the code can stay exactly as it is. Internal tests fake the dependency inside the process, so the component has to be built in a way that lets us inject those fakes. That's a real constraint, but it's also what makes internal tests fast, cheap, and expressive. So that's the approach test-kit is built for.
 
@@ -123,6 +129,8 @@ There's one more question: where exactly should the boundary be? Internal compon
 - **Too thin:** the tests become verbose, because they have to deal with low-level constructs. They also become fragile, breaking on on-the-wire format changes that would otherwise be transparent to the component.
 - **Too fat:** the seams hide meaningful business logic inside opaque adapters, like logic for parsing, caching, or validating. That logic is no longer exercised, or observed, by the test.
 
+![Thin versus fat seam boundaries: a fragile tangled wall plate on the left, a thick opaque vault hiding logic on the right, and a balance scale between them](https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/component_goldilocks_boundary.png)
+
 Just right is a boundary that's fat enough to skip the protocol noise, but thin enough that the application logic stays inside the component, where the test can see it.
 
 ## Probes: where the idea came from
@@ -156,6 +164,8 @@ In test-kit, every boundary dependency gets a pair: an **adapter** and a **probe
 - The **probe** is the test's control panel for that adapter. It records the calls made to the adapter, lets the test pre-program how they are answered, and lets the test grab a pending call and decide its fate: answer it, reject it, or leave it hanging. Test code talks to probes.
 
 A **rig** owns the probes and the shared clock for a test, and cleans everything up at the end.
+
+![A probed fake pair: the component wired into the adapter interface, with the probe mechanism behind it wired out the back to a test console](https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/component_probed_fake_pair.png)
 
 Let's take a small order service. `OrderService.createOrder` loads the user, reserves stock for each item, charges the payment, and publishes an `order.confirmed` event. If the payment is declined, it releases the reserved stock. Its boundary dependencies are `IUserService`, `IInventoryService`, `IPaymentGateway` and `IEventBus`, all injected through the constructor.
 
