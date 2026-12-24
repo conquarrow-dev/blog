@@ -59,13 +59,14 @@ Pros:
 
 - It tests the real thing, running as it would in production.
 - The tests are agnostic to how the code is structured. It's a true black box.
-- Isolation means we can test all components in parallel, each in isolation, and gain back speed.
+- Isolation means different component tests are independent of each other, so we can parallelize them. Each test still runs against the real wall clock and can be slow on its own, but running all of them at once with cloud resources wins on throughput.
 - It's better at catching infrastructure and environment integration issues.
 
 Cons:
 
+- You cannot use it for sub-components. It's all or nothing: you test the whole container, not a smaller component inside it.
 - Fakes are expensive to maintain.
-- The speed is gained at the expense of resources. Running in the cloud costs money, and with enough components, running locally is not feasible at the level of parallelism that makes the speed gain worth it.
+- That throughput comes at the expense of resources. Running everything in parallel in the cloud costs money, and once you have enough components, running locally is not feasible at the level of parallelism that makes the speed gain worth it.
 - The tests work at the infra (wire/network) level, so handling low-level interactions gets verbose.
 
 **Internal component testing** runs the component in-process, and fakes its boundary dependencies directly at the application seam.
