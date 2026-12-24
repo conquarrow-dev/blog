@@ -1,23 +1,23 @@
 Testing in the era of AI
 
 ## Catching up
-I've been silent here for over two years. Perhaps because of the rise of AI[^footnote1]…\
-Well, AI is just table stakes now. I'm writing my own words here, but you can bet this post is AI-assisted![^footnote2]
+I've been silent here for over two years. Perhaps due to the rise of AI[^footnote1]…\
+Well, AI is here and there's no going back - the geany is out of the bottle. So I'm writing a post here, and yes, obviously I'm using AI![^footnote2]
 
-A lot has changed in those last couple of years. And I'm no exception. This blog is a testimony to my favorite language: Scala.\
+A lot has changed in those last couple of years. And I'm no exception. For instance, this blog is a testimony to my favorite language: Scala.\
 I no longer code in Scala.\
 As a matter of fact, I no longer code…
 
-The AI does.
+Nobody does. We all use AI now.
 
 And AI can code in any language. I happen to work at a Node.js/TypeScript shop these days, so that's what my coding agent writes.
 
-In this blog post, I'll share some insights I learned the hard way, and tell you about `@hochgi/test-kit`—an OSS project I built to help me get much better guardrails for agentic coding. This is the first standalone post in a planned 3-post series on how I work with AI nowadays, and why.
+In this blog post, I'll share some insights I learned the hard way, and tell you about `@hochgi/test-kit`—an OSS project I built to help me get much better guardrails for agentic coding. This is the first standalone post in a planned 3-post series on how I work with AI, and why.
 
 ## Another testing lib? Really…?
-No. `test-kit` is not just another testing lib. I actually looked for something that does what it does, and tried to avoid writing something like this on my own—but nothing like that exists yet. Before I tell you what it is, let's talk about what it tries to solve first.
+No. `test-kit` is not just another testing lib. I actually looked hard for something that does what it does, and tried to avoid writing something like this on my own—but nothing existed. Before I tell you what it is, let's talk about what it tries to solve first.
 
-So what's the problem? In the classic [testing pyramid](https://martinfowler.com/bliki/TestPyramid.html), we have to choose between fast, cheap tests that verify small, pure logical units, and slower, more expensive service/integration tests. When AI writes so much of our code, tests become super important. We need to make sure nothing breaks by accident. Luckily, writing tests with AI is cheap too.
+So what's the problem? Adhering to the classic [testing pyramid](https://martinfowler.com/bliki/TestPyramid.html), writing tests means we usually opt for the fast, cheap tests that verify small, pure logical units, but in some cases we need slower, more expensive service/integration tests or even end-to-end tests. When AI writes so much of our code, tests become super important. Well, maybe not all tests[^footnote3]. We need to make sure nothing breaks by accident. Luckily, writing tests with AI is cheap too.
 
 But if we stick to the classic pyramid, we end up in one of two places:
 
@@ -295,6 +295,8 @@ You can find it on [GitHub](https://github.com/hochgi/test-kit) and on [npm as `
 But test-kit is only a small cog in a bigger machine: the harness I use to keep AI-written code aligned with what I actually meant. In the next post, we'll look at that harness. Stay tuned!
 
 
-[^footnote1]: Since once ChatGPT got good enough in early 2024, blogging felt futile—either I'd "cheat" and let AI write, or do the work myself and have people assume I "cheated" anyway. Or, more likely, because I'm lazy and a hopeless procrastinator 😅
+[^footnote1]: Maybe, since when ChatGPT got good enough, blogging felt so cheap - anyone can generate content. Anyone can write piles of slop. So why bother…? Or maybe, more likely, because I'm a lazy hopeless procrastinator 😅
 
 [^footnote2]: Watch out for those em dashes (—) only AI would bother to write. If I'd do it manually, a simple hyphen (-) would probably be used instead 🤷🏻‍♂️
+
+[^footnote3]: I'm well aware to the recent "no tests" hype, since "AI does not make mistakes". Respectfully, I disagree with this horseshit of a statement. I may be willing to consider this only for the small pure unit tests. But those are so cheap to run, that the gain from not writing them is neglible.
