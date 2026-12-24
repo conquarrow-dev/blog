@@ -79,7 +79,7 @@ Pros:
 
 Cons:
 
-- The code is not agnostic. It must be shaped in a certain way (hexagonal architecture, dependency injection of leaf dependencies, and the Goldilocks principle on dependency interfaces). More on that in the next section.
+- The code is not agnostic. It must be shaped in a certain way (hexagonal architecture, dependency injection at component boundaries, and the Goldilocks principle on dependency interfaces). More on that in the next section.
 - I couldn't find a TypeScript framework for this kind of probe-driven, in-process component testing. Hence why I built test-kit!
 
 To be clear, both approaches are black-box from the test's point of view. The difference is where the fakes plug in. External tests fake the network, so the code can stay exactly as it is. Internal tests fake the dependency inside the process, so the component has to be built in a way that lets us inject those fakes. That's a real constraint, but it's also what makes internal tests fast, cheap, and expressive. So that's the approach test-kit is built for.
@@ -98,9 +98,11 @@ So what does "shaped in a certain way" mean? Three things.
 
 For component testing, this gives us exactly the boundaries we want to test through. The component's input ports are where the test drives it, and its output ports are where the test observes it and where the fakes live.
 
-### Dependency injection of leaf dependencies
+### Dependency injection at the boundaries
 
-To swap a real adapter for a fake, the component can't create its dependencies by itself. They have to be injected ([dependency injection](https://martinfowler.com/articles/injection.html)). And not just any dependencies: the leaf dependencies. Those are the ones at the edge of the component, the ones that actually talk to the outside world, like a database client, a cache, a queue, or an HTTP client to another service. Everything in between, the real wiring, middleware, controllers and services, stays real and is exercised by the test.
+To swap a real adapter for a fake, the component can't create its dependencies by itself. They have to be injected ([dependency injection](https://martinfowler.com/articles/injection.html)). At the lowest level, those are the leaf dependencies that talk to the outside world: a database client, a cache, a queue, or an HTTP client to another service.
+
+It doesn't stop at leaves, though. Components can compose out of other components, and a test can decide to treat a composite component itself as the boundary instead of wiring all the way down to its leaves. That cuts down on verbosity, because the probe operates at a higher level of abstraction, while everything inside the component under test (its real wiring, middleware, controllers and services) stays real and gets exercised.
 
 In TypeScript this doesn't need a fancy DI container. Plain constructor injection is enough:
 
@@ -111,7 +113,7 @@ export class OrderService {
 }
 ```
 
-In production, `deps` holds the real clients. In a component test, it holds fakes.
+In production, `deps` holds the real clients or sub-components. In a component test, it holds fakes.
 
 ### The Goldilocks principle
 
@@ -126,7 +128,7 @@ Just right is a boundary that's fat enough to skip the protocol noise, but thin 
 
 Before I show how test-kit works, a small detour to my Scala days. The design of test-kit's probes was heavily inspired by the stream test kit of [Akka Streams](https://doc.akka.io/libraries/akka-core/current/stream/stream-testkit.html) (and its fork, [Pekko Streams](https://pekko.apache.org/docs/pekko/1.1/stream/stream-testkit.html)).
 
-Akka Streams models a processing pipeline as a graph of sources, flows and sinks. To test a flow, the stream test kit lets you replace the source with a publisher probe and the sink with a subscriber probe:
+Akka Streams models a processing pipeline as a graph of sources, flows and sinks. Graphs compose out of smaller graphs, and once every inlet and outlet is wired, you get a runnable graph. To test a flow (or any composed subgraph), the stream test kit lets you replace the source with a publisher probe and the sink with a subscriber probe:
 
 ```scala
 val (pub, sub) = TestSource.probe[Int].via(flowUnderTest).toMat(TestSink[Int]())(Keep.both).run()
@@ -143,7 +145,7 @@ val ex = sub.expectError()
 
 The publisher probe (`pub`) decides when input arrives, and can fail the stream with an error. The subscriber probe (`sub`) decides when to pull elements (via `request`), and checks what came out. The test sits on both ends of the graph and controls it while it runs.
 
-A component with all of its leaf dependencies injected is a similar kind of graph: all of its input and output edges are known. So why not attach a probe at each of those edges too? That's the idea behind test-kit.
+A component with its boundary dependencies injected works the same way. Components compose out of smaller components, and once every boundary is wired, you have something runnable. Whether an edge leads to a leaf dependency or to another component, all of the component's inlets and outlets are known. So why not attach a probe at each of those edges too? That's the idea behind test-kit.
 
 ## Using test-kit
 
@@ -154,7 +156,7 @@ In test-kit, every boundary dependency gets a pair: an **adapter** and a **probe
 
 A **rig** owns the probes and the shared clock for a test, and cleans everything up at the end.
 
-Let's take a small order service. `OrderService.createOrder` loads the user, reserves stock for each item, charges the payment, and publishes an `order.confirmed` event. If the payment is declined, it releases the reserved stock. Its leaf dependencies are `IUserService`, `IInventoryService`, `IPaymentGateway` and `IEventBus`, all injected through the constructor.
+Let's take a small order service. `OrderService.createOrder` loads the user, reserves stock for each item, charges the payment, and publishes an `order.confirmed` event. If the payment is declined, it releases the reserved stock. Its boundary dependencies are `IUserService`, `IInventoryService`, `IPaymentGateway` and `IEventBus`, all injected through the constructor.
 
 First, the test harness:
 
@@ -284,7 +286,7 @@ To recap:
 
 - The classic testing pyramid forces a choice between fast, cheap unit tests that say little about the bigger picture, and expensive integration and e2e tests. When AI writes code (and tests) at high speed, neither side of that choice is great.
 - Component tests, black-box tests of a component in isolation, sit in between: meaningful behavior, tested quickly.
-- Internal component testing keeps that speed without paying for infrastructure, but it asks us to shape the code: hexagonal boundaries, injected leaf dependencies, and Goldilocks interfaces.
+- Internal component testing keeps that speed without paying for infrastructure, but it asks us to shape the code: hexagonal boundaries, injected boundary dependencies, and Goldilocks interfaces.
 - test-kit provides the missing piece for TypeScript: adapters injected into the component, and probes that let the test observe and control every boundary call, including timing, timeouts and failures.
 
 You can find it on [GitHub](https://github.com/hochgi/test-kit) and on [npm as `@hochgi/test-kit`](https://www.npmjs.com/package/@hochgi/test-kit). The [concepts doc](https://github.com/hochgi/test-kit/blob/main/docs/concepts.md) goes deeper into the mental model, and the [API reference](https://github.com/hochgi/test-kit/blob/main/docs/api-surface.md) covers the rest.
