@@ -2,7 +2,7 @@ Testing in the era of AI
 
 ## Catching up
 I've been silent here for over two years. Perhaps due to the rise of AI[^footnote1]…\
-Well, AI is here and there's no going back - the geany is out of the bottle. So I'm writing a post here, and yes, obviously I'm using AI![^footnote2]
+Well, AI is here and there's no going back - the genie is out of the bottle. So I'm writing a post here, and yes, obviously I'm using AI![^footnote2]
 
 A lot has changed in those last couple of years. And I'm no exception. For instance, this blog is a testimony to my favorite language: Scala.\
 I no longer code in Scala.\
@@ -299,4 +299,4 @@ But test-kit is only a small cog in a bigger machine: the harness I use to keep 
 
 [^footnote2]: Watch out for those em dashes (—) only AI would bother to write. If I'd do it manually, a simple hyphen (-) would probably be used instead 🤷🏻‍♂️
 
-[^footnote3]: I'm well aware to the recent "no tests" hype, since "AI does not make mistakes". Respectfully, I disagree with this horseshit of a statement. I may be willing to consider this only for the small pure unit tests. But those are so cheap to run, that the gain from not writing them is neglible.
+[^footnote3]: I'm well aware of the recent "no tests" hype, since "AI does not make mistakes". Respectfully, I disagree with this horseshit of a statement. I may be willing to consider this only for the small pure unit tests. But those are so cheap to run that the gain from not writing them is negligible.
