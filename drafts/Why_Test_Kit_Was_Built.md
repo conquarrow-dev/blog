@@ -166,29 +166,41 @@ In test-kit, every boundary dependency gets a pair: an **adapter** and a **probe
 - The **adapter** is the fake that gets injected into the component. Application code talks to adapters.
 - The **probe** is the test's control panel for that adapter. It records the calls made to the adapter, lets the test pre-program how they are answered, and lets the test grab a pending call and decide its fate: answer it, reject it, or leave it hanging. Test code talks to probes.
 
-When a component is wired with all its ports satisfied using probed test doubles, I call it a **Rig**.
+All the probed test doubles of a test are attached to a **Rig**. The rig owns their lifecycle (resetting and closing them between tests) and the clock they run on. Wire a component so that all its ports are satisfied by the rig's probed doubles, and the test controls every boundary it has.
 
 ![A probed fake pair: the component wired into the adapter interface, with the probe mechanism behind it wired out the back to a test console](https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/component_probed_fake_pair.png)
 
 Let's take a small order service. `OrderService.createOrder` loads the user, reserves stock for each item, charges the payment, and publishes an `order.confirmed` event. If the payment is declined, it releases the reserved stock. Its boundary dependencies are `IUserService`, `IInventoryService`, `IPaymentGateway` and `IEventBus`, all injected through the constructor.
 
-First, the test Rig:
+First, the test setup: a couple of fixtures, and a helper that wires the service to a fresh rig, and closes it after each test:
 
 ```typescript
-import { createRig, viFakeClock, type Rig } from "@hochgi/test-kit";
+import { createRig, seconds, viFakeClock, type Rig } from "@hochgi/test-kit";
 import { createProbedMock } from "@hochgi/test-kit-mock";
 
-let rig: Rig;
+const testUser = { id: "alice", name: "Alice" };
+const items = [
+    { sku: "foo", qty: 2, price: 2500 },
+    { sku: "bar", qty: 1, price: 3000 },
+];
+
+let rig: Rig | undefined;
+
+afterEach(async () => {
+    await rig?.close();
+    vi.useRealTimers();
+});
 
 function createTestRig(options?: { fakeClock?: boolean }) {
+    if (options?.fakeClock) vi.useFakeTimers();
     rig = options?.fakeClock ? createRig({ clock: viFakeClock() }) : createRig();
 
-    const users = rig.attach(createProbedMock<IUserService>({ rig, methods: ["getUser"] }));
+    const users = rig.attach(createProbedMock<IUserService>({ harness: rig, methods: ["getUser"] }));
     const inventory = rig.attach(
-        createProbedMock<IInventoryService>({ rig, methods: ["reserveStock", "releaseStock"] }),
+        createProbedMock<IInventoryService>({ harness: rig, methods: ["reserveStock", "releaseStock"] }),
     );
-    const payments = rig.attach(createProbedMock<IPaymentGateway>({ rig, methods: ["charge"] }));
-    const events = rig.attach(createProbedMock<IEventBus>({ rig, methods: ["publish"] }));
+    const payments = rig.attach(createProbedMock<IPaymentGateway>({ harness: rig, methods: ["charge"] }));
+    const events = rig.attach(createProbedMock<IEventBus>({ harness: rig, methods: ["publish"] }));
 
     const service = new OrderService({
         users: users.adapter,
@@ -198,6 +210,7 @@ function createTestRig(options?: { fakeClock?: boolean }) {
     });
 
     return {
+        rig,
         service,
         users: users.probe,
         inventory: inventory.probe,
@@ -209,7 +222,7 @@ function createTestRig(options?: { fakeClock?: boolean }) {
 
 ### A happy-path component test
 
-For dependencies the scenario isn't really about, we pre-program the answers:
+For the dependencies the scenario isn't really about, we can just pre-program the answers:
 
 ```typescript
 it("confirms an order and publishes an event", async () => {
@@ -224,6 +237,7 @@ it("confirms an order and publishes an event", async () => {
 
     expect(order.status).toBe("confirmed");
     events.on("publish").expect.calledTimes(1);
+    expect(events.on("publish").calls[0].args[0]).toBe("order.confirmed");
 });
 ```
 
@@ -251,21 +265,22 @@ it("charges the computed total", async () => {
 
 ### Controlling time, timeouts and failures
 
-This is where probes really shine. A programmable mock that has no rule for a call simply parks it: the call stays pending until someone settles it, or until the component gives up. Combine that with a fake clock (with Vitest, that means `vi.useFakeTimers()` is on, and `vi` is available as a global), and testing a timeout takes no time at all:
+This is where probes really shine. A programmable mock that has no rule for a call simply parks it: the call stays pending until someone settles it, or until the component gives up. Combine that with a fake clock, and testing a timeout takes no time at all. With Vitest, `createTestRig({ fakeClock: true })` turns on `vi.useFakeTimers()`, and test-kit's `viFakeClock()` drives them through the global `vi`, so the Vitest config needs `globals: true`:
 
 ```typescript
 it("times out when the payment gateway never responds", async () => {
-    const { service, users, inventory, payments } = createTestRig({ fakeClock: true });
+    const { rig, service, users, inventory, payments } = createTestRig({ fakeClock: true });
 
     users.on("getUser").always().answer(testUser);
     inventory.on("reserveStock").always().answer(true);
     // No rule for payments.on("charge"): the call stays parked.
 
-    const orderPromise = service.createOrderWithTimeout("alice", items, seconds(5));
+    const orderPromise = service.createOrderWithTimeout("alice", items, 5_000);
     // Attach the assertion before advancing, so the rejection is never left unhandled.
     const rejects = expect(orderPromise).rejects.toThrow("payment timed out");
 
-    await payments.on("charge").expect.observe();
+    // Wait until the charge is in flight, and leave it hanging.
+    await payments.on("charge").expect.intercept();
     await rig.clock.advance(seconds(5));
 
     await rejects;
@@ -292,7 +307,96 @@ it("releases reserved stock and publishes nothing when payment is declined", asy
 });
 ```
 
+A declined payment is still an answer, though. When a dependency fails outright, reject the call instead. With the same setup, the error comes out of the component just as if the real client had thrown it:
+
+```typescript
+payments.on("charge").once().reject(new Error("gateway unavailable"));
+await expect(service.createOrder("alice", items)).rejects.toThrow("gateway unavailable");
+```
+
 These are the kinds of scenarios that are painful to set up with external fakes, and too narrow for unit tests to say much about. With probes, they're just a few lines.
+
+### Putting it all together
+
+Let's finish with something closer to real life. `CheckoutService.checkout(orderId)` loads an order from Postgres, charges it, and marks it as paid. The charge gets up to 3 attempts. Each attempt times out after 2 seconds, and with exponential backoff implemented within the component we're testing, the wait between attempts doubles: 100ms, then 200ms. The order id goes to the gateway as an idempotency key (a third argument to `charge`), so a retry can't charge twice. And if marking the order as paid hits a deadlock, the `UPDATE` is retried too.
+
+For the database, test-kit ships probed adapters for the popular Postgres query builders and ORMs, backed by [PGlite](https://pglite.dev) (real Postgres compiled to WASM, running in memory). Here we use the Kysely one. Its probe has one more option for a pending query: **forward** it, and the SQL runs for real. That's also what it does by default, so any query the test doesn't care about just works.
+
+The test starts a single checkout, and awaits that one promise at the very end. In between, every dependency gets to misbehave:
+
+```typescript
+import { milliseconds } from "@hochgi/test-kit";
+import { createProbedKyselyAdapter } from "@hochgi/test-kit-pg-kysely";
+import { sql, type Kysely } from "kysely";
+
+interface Database {
+    orders: { id: string; user_id: string; total: number; status: string; transaction_id: string | null };
+}
+
+const bootstrap = async (k: Kysely<Database>) => {
+    await sql`CREATE TABLE orders (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        total INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        transaction_id TEXT
+      )`.execute(k);
+};
+
+it("gets through a flaky gateway and a deadlocked database, on a single awaited promise", async () => {
+    vi.useFakeTimers();
+    rig = createRig({ clock: viFakeClock() });
+    const db = await rig.attach(createProbedKyselyAdapter<Database>({ harness: rig, bootstrap }));
+    const gateway = rig.attach(createProbedMock<IPaymentGateway>({ harness: rig, methods: ["charge"] }));
+    await db.seed("orders", [{ id: "order-1", user_id: "alice", total: 8000, status: "pending" }]);
+    const service = new CheckoutService({ db: db.adapter, payments: gateway.adapter });
+    const charge = gateway.probe.on("charge");
+
+    // One promise, started up front, awaited at the very end.
+    const receiptPromise = service.checkout("order-1");
+
+    // Attempt 1: the connection drops.
+    const attempt1 = await charge.expect.intercept();
+    attempt1.reject(new Error("ECONNRESET"));
+    await rig.clock.advance(milliseconds(100)); // backoff #1
+
+    // Attempt 2: the gateway hangs, until the 2s per-attempt timeout gives up on it.
+    const attempt2 = await charge.expect.intercept();
+    await rig.clock.advance(seconds(2));
+    // Backoff #2 doubles to 200ms: a millisecond early, there's still no retry.
+    await rig.clock.advance(milliseconds(199));
+    charge.expect.calledTimes(2);
+    await rig.clock.advance(milliseconds(1));
+
+    // Attempt 3 is in flight, when the abandoned attempt 2 finally fails, late.
+    const attempt3 = await charge.expect.intercept();
+    attempt2.reject(new Error("socket hang up"));
+    attempt3.answer({ success: true, transactionId: "txn-3" });
+
+    // Marking the order as paid deadlocks once. The retry runs for real, on Postgres.
+    const update = db.probe.sql(/^update/i);
+    (await update.expect.intercept()).reject(Object.assign(new Error("deadlock detected"), { code: "40P01" }));
+    const retried = update.expect.intercept(); // ask before the backoff elapses
+    await rig.clock.advance(milliseconds(100));
+    (await retried).forward();
+
+    await expect(receiptPromise).resolves.toEqual({ orderId: "order-1", transactionId: "txn-3" });
+
+    // Same idempotency key on every attempt, and the row really changed.
+    expect(charge.calls.map((c) => c.args[2])).toEqual(["order-1", "order-1", "order-1"]);
+    const row = await db.adapter.selectFrom("orders").selectAll().executeTakeFirstOrThrow();
+    expect(row).toMatchObject({ status: "paid", transaction_id: "txn-3" });
+});
+```
+
+A few things to notice here:
+
+- **The late failure.** Attempt 2 fails only after the component gave up on it, while attempt 3 is still in flight. Good luck setting up that race with a fake HTTP server. And if the component let that late error slip through uncaught, Vitest would fail the test with an unhandled rejection.
+- **Timing to the millisecond.** The fake clock doesn't just make the test fast. It lets us check the backoff schedule exactly: at 199ms nothing happens, at 200ms the retry goes out.
+- **Fake and real in the same test.** The same database probe fails one query on purpose, then forwards the next one to Postgres. At the end, we read the row back and see that it really changed.
+- **Ask before it happens.** The database probe forwards queries by default, so a query that arrives before the test asks for it has already run. That's why the test asks for the retried `UPDATE` before advancing the clock. The payment mock has no rule for `charge`, so its calls wait for the test, and `intercept()` finds them even if they arrived first.
+
+On my machine, the whole test runs in about half a second, including booting Postgres.
 
 ## Summary
 
