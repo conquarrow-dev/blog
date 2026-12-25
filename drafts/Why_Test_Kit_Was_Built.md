@@ -10,7 +10,7 @@ As a matter of fact, I no longer code…
 
 Nobody[^footnote3] does. We all use AI now.
 
-And AI codes in all language. I happen to work at a Node.js/TypeScript shop these days, so that's what my coding agent writes.
+And AI codes in all languages. I happen to work at a Node.js/TypeScript shop these days, so that's what my coding agent writes.
 
 In this blog post, I want to tell you about `@hochgi/test-kit`—an OSS project I built to help me get much better guardrails for my coding agents. This is the first standalone post in a planned 3-post series on how I work with AI, and why.
 
@@ -77,7 +77,7 @@ Pros:
 - Cheap. It can run locally, with no containers and no cloud.
 - Fakes are easy to maintain.
 - Tests are written at the semantic (high) level, so they're more expressive, and better at catching logical errors.
-- Testing sub-components is possible. Test the parts that matter, and avoid the clutter that comes with testing the entire container for a specific usecase.
+- Testing sub-components is possible. Test the parts that matter, and avoid the clutter that comes with testing the entire container for a specific use case.
 
 Cons:
 
@@ -106,7 +106,7 @@ For component testing, this gives us exactly the boundaries we want to test thro
 
 To swap a real adapter for a fake, the component can't create its dependencies by itself. They have to be injected ([dependency injection](https://martinfowler.com/articles/injection.html)). At the lowest level, those are the leaf dependencies that talk to the outside world: a database client, a cache, a queue, or an HTTP client to another service.
 
-It doesn't stop at leaves, though. Components can compose out of other components, and a test can decide to treat a composite component itself as the boundary instead of wiring all the way down to its leaves. That cuts down on verbosity, because the ~~probe~~(test double)[^footnote6] operates at a higher level of abstraction, while everything inside the component under test (its real wiring, middleware, controllers and services) stays real and gets exercised.
+It doesn't stop at leaves, though. Components can compose out of other components, and a test can decide to treat a composite component itself as the boundary instead of wiring all the way down to its leaves. That cuts down on verbosity, because the ~~probe~~ (test double)[^footnote6] operates at a higher level of abstraction, while everything inside the component under test (its real wiring, middleware, controllers and services) stays real and gets exercised.
 
 In TypeScript this doesn't need a fancy DI container. Plain constructor injection is enough:
 
@@ -416,7 +416,7 @@ But test-kit is only a small cog in a bigger machine: the harness I use to keep 
 
 [^footnote2]: Watch out for those em dashes (—) only AI would bother to write. If I'd do it manually, a simple hyphen (-) would probably be used instead 🤷🏻‍♂️
 
-[^footnote3]: Don't go all nitpicky on me. I know know…  **YOU** do code manually! With a chisel, carving into stone tablets… 🦕
+[^footnote3]: Don't go all nitpicky on me. I know, I know… **YOU** do code manually! With a chisel, carving into stone tablets… 🦕
 
 [^footnote4]: The classic testing pyramid: If you haven't seen it before, the test pyramid was introduced by Mike Cohn in his book *Succeeding with Agile* (see [his post about it](https://www.mountaingoatsoftware.com/agile/the-forgotten-layer-of-the-test-automation-pyramid)). The idea is simple. Most of your automated tests should be unit tests at the bottom: fast, cheap, and good at pointing to the exact line that broke. Above them sits a layer of service (or integration) tests, and at the top a few end-to-end tests that exercise the whole system. The higher you go, the slower, more brittle and more expensive the tests get, so you want fewer of them. [Martin Fowler](https://martinfowler.com/bliki/TestPyramid.html) and [Google's testing blog](https://testing.googleblog.com/2015/04/just-say-no-to-more-end-to-end-tests.html) describe the same shape. Google even suggests a 70/20/10 split as a first guess: 70% unit tests, 20% integration tests, and 10% end-to-end tests.
 
@@ -426,4 +426,4 @@ But test-kit is only a small cog in a bigger machine: the harness I use to keep 
 
 [^footnote7]: Because it has to be "just right"
 
-[^footnote8] If you squint your eyes hard enough, "Graphs compose out of smaller graphs" looks very similat to "Components compose out of smaller components" 🤔
+[^footnote8]: If you squint your eyes hard enough, "Graphs compose out of smaller graphs" looks very similar to "Components compose out of smaller components" 🤔
