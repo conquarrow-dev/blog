@@ -1,5 +1,3 @@
-Testing in the era of AI
-
 ## Catching up
 I've been silent here for over two years. Perhaps due to the rise of AI[^footnote1]…\
 Well, AI is here and there's no going back - the genie is out of the bottle. So here I am, writing yet another post, and yes, obviously I'm using AI![^footnote2]

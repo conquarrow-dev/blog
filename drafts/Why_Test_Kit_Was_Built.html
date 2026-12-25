@@ -1,0 +1,634 @@
+<h2 id="catching-up">Catching up</h2>
+<p>I’ve been silent here for over two years. Perhaps due to the rise of
+AI<a href="#fn1" class="footnote-ref" id="fnref1"
+role="doc-noteref"><sup>1</sup></a>…<br />
+Well, AI is here and there’s no going back - the genie is out of the
+bottle. So here I am, writing yet another post, and yes, obviously I’m
+using AI!<a href="#fn2" class="footnote-ref" id="fnref2"
+role="doc-noteref"><sup>2</sup></a></p>
+<p>A lot has changed in those last couple of years. And I’m no
+exception. For instance, this blog serves as a testimony to my favorite
+language: Scala.<br />
+I no longer code in Scala.<br />
+As a matter of fact, I no longer code…</p>
+<p>Nobody<a href="#fn3" class="footnote-ref" id="fnref3"
+role="doc-noteref"><sup>3</sup></a> does. We all use AI now.</p>
+<p>And AI codes in all languages. I happen to work at a
+Node.js/TypeScript shop these days, so that’s what my coding agent
+writes.</p>
+<p>In this blog post, I want to tell you about
+<code>@hochgi/test-kit</code>—an OSS project I built to help me get much
+better guardrails for my coding agents. This is the first standalone
+post in a planned 3-post series on how I work with AI, and why.</p>
+<h2 id="another-testing-lib-really">Another testing lib? Really…?</h2>
+<p>No. <code>test-kit</code> is not just another testing lib. I actually
+tried to find something that does what it does, and avoid writing
+something on my own, but nothing like this existed. Before I tell you
+what it is, let’s talk about what I tried to solve with it first.</p>
+<p>So what’s the problem? Adhering to the classic <a
+href="https://martinfowler.com/bliki/TestPyramid.html">testing
+pyramid</a><a href="#fn4" class="footnote-ref" id="fnref4"
+role="doc-noteref"><sup>4</sup></a>, we either write fast, cheap tests
+that verify small pure logical units, or opt for the more expensive
+service/integration/e2e tests where really needed. When AI writes so
+much of our code, tests obviously become super important (well, maybe
+not all tests are equally important<a href="#fn5" class="footnote-ref"
+id="fnref5" role="doc-noteref"><sup>5</sup></a>). We must make sure
+nothing breaks by accident. Luckily, writing tests with AI is cheap
+too.</p>
+<p>But if we stick to the classic pyramid, we end up in one of two
+places:</p>
+<ul>
+<li>We either test units that are too small. Those tests say very little
+about whether the bigger picture is correct, and they don’t give us much
+context to understand it either.</li>
+<li>Or we let the AI bomb us with expensive integration and e2e tests.
+Then the verification loop becomes so costly that we lose the speed we
+gained by using AI in the first place.</li>
+</ul>
+<p>Writing thousands of lines of code in minutes, and then spending the
+rest of the day running the verification tests, kind of defeats the
+purpose…</p>
+<p><img
+src="https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/testing_pyramid_classic.png"
+alt="The classic testing pyramid: a huge base of unit tests, a middle tier of integration tests, and a small top of e2e / system tests" /></p>
+<p>This worked well when humans wrote the code and the tests. Unit tests
+were cheap to run, and the people writing them understood how the units
+fit together. With AI in the loop, both sides of the trade-off hurt
+more. Small unit tests can all pass while the feature as a whole does
+the wrong thing. And a huge suite of integration and e2e tests,
+generated in minutes, can take forever to run and keep failing for
+reasons that have nothing to do with the change.</p>
+<p>So is there a layer in between, one that tests meaningful behavior
+like the bigger tests, but stays fast and cheap like unit tests? I think
+there is: component tests.</p>
+<h2 id="component-testing">Component Testing?</h2>
+<p>A component test is a black-box test of a component in isolation. In
+a nutshell:</p>
+<ul>
+<li><strong>Drive input boundaries:</strong> test the complete component
+through all of its input boundaries.</li>
+<li><strong>Assert expected outputs:</strong> check the outputs at the
+application boundaries, including events and errors.</li>
+<li><strong>Focus on behavior:</strong> care about what the component
+does, not about its internal method calls or structure.</li>
+<li><strong>Realistic &amp; lightweight:</strong> more realistic than a
+unit test, but lighter than an end-to-end environment.</li>
+</ul>
+<p><img
+src="https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/component_blackbox.png"
+alt="A component treated as a black box with varied input and output boundaries" /></p>
+<p><a href="https://martinfowler.com/bliki/ComponentTest.html">Martin
+Fowler defines a component test</a> as a test that limits its scope to a
+portion of the system, usually by driving it through internal code
+interfaces and using <a
+href="https://martinfowler.com/bliki/TestDouble.html">test doubles</a>
+to isolate it from other components. That’s the isolation part. The
+black-box part is what matters here: the test doesn’t care how the
+component is built inside, only what goes in and what comes out.</p>
+<p>The nice thing is that this sits right where the pyramid trade-off
+hurts. A component is big enough that its behavior means something, and
+small enough that we can isolate it and test it quickly. But “in
+isolation” can mean different things, and that’s where the two flavors
+of component testing come in.</p>
+<h2 id="internal-vs.-external-component-testing">Internal vs. external
+component testing</h2>
+<p>There are two ways to isolate a component, and both have different
+tradeoffs.</p>
+<p><strong>External component testing</strong> runs the component in a
+container, and fakes its boundary dependencies at the wire/network
+level. Think of a fake HTTP server like <a
+href="https://www.wiremock.io/open-source?utm_source=blog.hochgi.com&amp;utm_medium=referral">WireMock</a>
+standing in for a downstream service, <a
+href="https://www.localstack.cloud?utm_source=blog.hochgi.com&amp;utm_medium=referral">LocalStack</a>
+to fake AWS services, or a real database in a container.</p>
+<p>Pros:</p>
+<ul>
+<li>It tests the real thing, running as it would in production.</li>
+<li>The tests are agnostic to how the code is structured. It’s a true
+black box.</li>
+<li>Isolation means different component tests are independent of each
+other, so we can parallelize them. Each test still runs against the real
+wall clock and can be slow on its own, but running all of them at once
+with cloud resources wins on throughput.</li>
+<li>It’s better at catching infrastructure and environment integration
+issues.</li>
+</ul>
+<p>Cons:</p>
+<ul>
+<li>You cannot use it for sub-components. It’s all or nothing: you test
+the whole container, not a smaller component inside it.</li>
+<li>Fakes are expensive to maintain.</li>
+<li>That throughput comes at the expense of resources. Running
+everything in parallel in the cloud costs money, and once you have
+enough components, running locally is not feasible at the level of
+parallelism that makes the speed gain worth it.</li>
+<li>The tests work at the infra (wire/network) level, so handling
+low-level interactions gets verbose.</li>
+</ul>
+<p><img
+src="https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/component_external_testing.png"
+alt="External component testing: the black-box component wired over external conduits to external fake dependencies" /></p>
+<p><strong>Internal component testing</strong> runs the component
+in-process, and fakes its boundary dependencies directly at the
+application seam.</p>
+<p>Pros:</p>
+<ul>
+<li>Fast. We can use a fake clock and get immediate feedback.</li>
+<li>Cheap. It can run locally, with no containers and no cloud.</li>
+<li>Fakes are easy to maintain.</li>
+<li>Tests are written at the semantic (high) level, so they’re more
+expressive, and better at catching logical errors.</li>
+<li>Testing sub-components is possible. Test the parts that matter, and
+avoid the clutter that comes with testing the entire container for a
+specific use case.</li>
+</ul>
+<p>Cons:</p>
+<ul>
+<li>The code is not agnostic. It must be shaped in a certain way
+(hexagonal architecture, dependency injection at component boundaries,
+and the Goldilocks principle on dependency interfaces). More on that in
+the next section.</li>
+<li>I couldn’t find a TypeScript framework for this kind of
+probe-driven, in-process component testing. Hence the need for
+test-kit!</li>
+</ul>
+<p><img
+src="https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/component_internal_testing.png"
+alt="Internal component testing: the same component with modular plugs at its ports wired to an in-process test control panel and fake clock" /></p>
+<p>To be clear, both approaches are black-box from the test’s point of
+view. The difference is where the fakes plug in. External tests fake the
+network, so the code can stay exactly as it is. Internal tests fake the
+dependency inside the process, so the component has to be built in a way
+that lets us inject those fakes. That’s a real constraint, but it’s also
+what makes internal tests fast, cheap, and expressive. So that’s the
+approach test-kit is built for.</p>
+<p><img
+src="https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/testing_pyramid_component.png"
+alt="A testing pyramid with a thin base of unit tests, a huge component tests tier, a thin integration tests tier, and a small top of e2e / system tests" /></p>
+<p>With component tests carrying most of the weight, unit tests shrink
+to the pure logic that really deserves them, and integration and e2e
+tests go back to being the few checks at the top.</p>
+<h2 id="shaping-the-code-for-internal-component-tests">Shaping the code
+for internal component tests</h2>
+<p>So what does “shaped in a certain way” mean? Three things.</p>
+<h3 id="hexagonal-architecture-ports-adapters">Hexagonal architecture
+(ports &amp; adapters)</h3>
+<p><a
+href="https://alistair.cockburn.us/hexagonal-architecture">Alistair
+Cockburn’s hexagonal architecture</a> is about creating an application
+that can work without either a UI or a database, so you can run
+automated tests against it. The application talks to the outside world
+through ports, and each port has adapters that plug into it: one for the
+real technology in production, and another one for tests. The
+application itself doesn’t know or care what’s on the other side.</p>
+<p>For component testing, this gives us exactly the boundaries we want
+to test through. The component’s input ports are where the test drives
+it, and its output ports are where the test observes it and where the
+fakes live.</p>
+<h3 id="dependency-injection-at-the-boundaries">Dependency injection at
+the boundaries</h3>
+<p>To swap a real adapter for a fake, the component can’t create its
+dependencies by itself. They have to be injected (<a
+href="https://martinfowler.com/articles/injection.html">dependency
+injection</a>). At the lowest level, those are the leaf dependencies
+that talk to the outside world: a database client, a cache, a queue, or
+an HTTP client to another service.</p>
+<p>It doesn’t stop at leaves, though. Components can compose out of
+other components, and a test can decide to treat a composite component
+itself as the boundary instead of wiring all the way down to its leaves.
+That cuts down on verbosity, because the <del>probe</del> (test
+double)<a href="#fn6" class="footnote-ref" id="fnref6"
+role="doc-noteref"><sup>6</sup></a> operates at a higher level of
+abstraction, while everything inside the component under test (its real
+wiring, middleware, controllers and services) stays real and gets
+exercised.</p>
+<p>In TypeScript this doesn’t need a fancy DI container. Plain
+constructor injection is enough:</p>
+<div class="sourceCode" id="cb1"><pre
+class="sourceCode typescript"><code class="sourceCode typescript"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">export</span> <span class="kw">class</span> OrderService {</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">constructor</span>(<span class="kw">private</span> <span class="kw">readonly</span> deps<span class="op">:</span> OrderDeps) {}</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>    <span class="co">// deps: users, inventory, payments, events</span></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div>
+<p>In production, <code>deps</code> holds the real clients or
+sub-components. In a component test, it holds fakes.</p>
+<h3 id="the-goldilocks-principle">The Goldilocks principle</h3>
+<p>There’s one more question: where exactly should the boundary be?
+Internal component testing works best with clear boundary interfaces,
+and a good boundary has to strike a delicate balance between being too
+“thin” and too “fat”. I call this the “Goldilocks Principle”<a
+href="#fn7" class="footnote-ref" id="fnref7"
+role="doc-noteref"><sup>7</sup></a>.</p>
+<ul>
+<li><strong>Too thin:</strong> the tests become verbose, because they
+have to deal with low-level constructs. They also become fragile,
+breaking on on-the-wire format changes that would otherwise be
+transparent to the component.</li>
+<li><strong>Too fat:</strong> the seams hide meaningful business logic
+behind opaque adapters, like logic for parsing, caching, buffering,
+retrying, or validating. That logic is no longer exercised, or observed,
+by the test.</li>
+</ul>
+<p><img
+src="https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/component_goldilocks_boundary.png"
+alt="Thin versus fat seam boundaries: a fragile tangled wall plate on the left, a thick opaque vault hiding logic on the right, and a balance scale between them" /></p>
+<p>Just right is a boundary that’s fat enough to skip the protocol
+noise, but thin enough that the application logic stays inside the
+component, where the test can see it.</p>
+<h2 id="probes-where-the-idea-came-from">Probes: where the idea came
+from</h2>
+<p>Before I show how test-kit works, a small detour through Scala. The
+design of test-kit’s probes was heavily inspired by the stream test kit
+of <a
+href="https://doc.akka.io/libraries/akka-core/current/stream/stream-testkit.html">Akka</a>
+(and its fork, <a
+href="https://pekko.apache.org/docs/pekko/1.1/stream/stream-testkit.html">Pekko</a>).</p>
+<p>Akka Streams models a processing pipeline as a graph of sources,
+flows and sinks. Graphs compose out of smaller graphs<a href="#fn8"
+class="footnote-ref" id="fnref8" role="doc-noteref"><sup>8</sup></a>,
+and once every inlet and outlet is wired, you get a runnable graph. To
+test a flow (or any composed subgraph), the stream test kit lets you
+replace the source with a publisher probe and the sink with a subscriber
+probe:</p>
+<div class="sourceCode" id="cb2"><pre
+class="sourceCode scala"><code class="sourceCode scala"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="co">// Assumes an implicit ActorSystem / ClassicActorSystemProvider is in scope</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="kw">val</span> <span class="op">(</span>pub<span class="op">,</span> sub<span class="op">)</span> <span class="op">=</span> TestSource<span class="op">.</span>probe<span class="op">[</span><span class="bu">Int</span><span class="op">]</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>  <span class="op">.</span><span class="fu">via</span><span class="op">(</span>bufferToPairFlow<span class="op">)</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a>  <span class="op">.</span><span class="fu">toMat</span><span class="op">(</span>TestSink<span class="op">.</span>probe<span class="op">[(</span><span class="bu">Int</span><span class="op">,</span> <span class="bu">Int</span><span class="op">)])(</span>Keep<span class="op">.</span>both<span class="op">)</span></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>  <span class="op">.</span><span class="fu">run</span><span class="op">()</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a>sub<span class="op">.</span><span class="fu">request</span><span class="op">(</span>n <span class="op">=</span> <span class="dv">2</span><span class="op">)</span></span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>pub<span class="op">.</span><span class="fu">sendNext</span><span class="op">(</span><span class="dv">3</span><span class="op">)</span></span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a>pub<span class="op">.</span><span class="fu">sendNext</span><span class="op">(</span><span class="dv">2</span><span class="op">)</span></span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a>pub<span class="op">.</span><span class="fu">sendNext</span><span class="op">(</span><span class="dv">1</span><span class="op">)</span></span>
+<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>sub<span class="op">.</span><span class="fu">expectNext</span><span class="op">((</span><span class="dv">3</span><span class="op">,</span> <span class="dv">2</span><span class="op">))</span></span>
+<span id="cb2-12"><a href="#cb2-12" aria-hidden="true" tabindex="-1"></a>sub<span class="op">.</span><span class="fu">expectNoMessage</span><span class="op">(</span><span class="fl">5.</span>seconds<span class="op">)</span></span>
+<span id="cb2-13"><a href="#cb2-13" aria-hidden="true" tabindex="-1"></a>pub<span class="op">.</span><span class="fu">sendNext</span><span class="op">(</span><span class="dv">0</span><span class="op">)</span></span>
+<span id="cb2-14"><a href="#cb2-14" aria-hidden="true" tabindex="-1"></a>sub<span class="op">.</span><span class="fu">expectNext</span><span class="op">((</span><span class="dv">1</span><span class="op">,</span> <span class="dv">0</span><span class="op">))</span></span>
+<span id="cb2-15"><a href="#cb2-15" aria-hidden="true" tabindex="-1"></a>pub<span class="op">.</span><span class="fu">sendError</span><span class="op">(</span><span class="kw">new</span> <span class="ex">Exception</span><span class="op">(</span><span class="st">&quot;Power surge in the linear subroutine C-47!&quot;</span><span class="op">))</span></span>
+<span id="cb2-16"><a href="#cb2-16" aria-hidden="true" tabindex="-1"></a><span class="kw">val</span> ex <span class="op">=</span> sub<span class="op">.</span><span class="fu">expectError</span><span class="op">()</span></span></code></pre></div>
+<p>The publisher probe (<code>pub</code>) decides when input arrives,
+and can fail the stream with an error. The subscriber probe
+(<code>sub</code>) decides when to pull elements (via
+<code>request</code>), and checks what came out. The test sits on both
+ends of the graph and controls it while it runs.</p>
+<p>A component with its boundary dependencies injected works the same
+way. Components compose out of smaller components, and once every
+boundary is wired, you have something runnable. Whether an edge leads to
+a leaf dependency or to another component, all of the component’s inlets
+and outlets are known. So why not attach a probe at each of those edges
+too? That’s the idea behind test-kit.</p>
+<h2 id="using-test-kit">Using test-kit</h2>
+<p>In test-kit, every boundary dependency gets a pair: an
+<strong>adapter</strong> and a <strong>probe</strong>.</p>
+<ul>
+<li>The <strong>adapter</strong> is the fake that gets injected into the
+component. Application code talks to adapters.</li>
+<li>The <strong>probe</strong> is the test’s control panel for that
+adapter. It records the calls made to the adapter, lets the test
+pre-program how they are answered, and lets the test grab a pending call
+and decide its fate: answer it, reject it, or leave it hanging. Test
+code talks to probes.</li>
+</ul>
+<p>All the probed test doubles of a test are attached to a
+<strong>Rig</strong>. The rig owns their lifecycle (resetting and
+closing them between tests) and the clock they run on. Wire a component
+so that all its ports are satisfied by the rig’s probed doubles, and the
+test controls every boundary it has.</p>
+<p><img
+src="https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/component_probed_fake_pair.png"
+alt="A probed fake pair: the component wired into the adapter interface, with the probe mechanism behind it wired out the back to a test console" /></p>
+<p>Let’s take a small order service.
+<code>OrderService.createOrder</code> loads the user, reserves stock for
+each item, charges the payment, and publishes an
+<code>order.confirmed</code> event. If the payment is declined, it
+releases the reserved stock. Its boundary dependencies are
+<code>IUserService</code>, <code>IInventoryService</code>,
+<code>IPaymentGateway</code> and <code>IEventBus</code>, all injected
+through the constructor.</p>
+<p>First, the test setup: a couple of fixtures, and a helper that wires
+the service to a fresh rig, and closes it after each test:</p>
+<div class="sourceCode" id="cb3"><pre
+class="sourceCode typescript"><code class="sourceCode typescript"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> { createRig<span class="op">,</span> seconds<span class="op">,</span> viFakeClock<span class="op">,</span> <span class="kw">type</span> Rig } <span class="im">from</span> <span class="st">&quot;@hochgi/test-kit&quot;</span><span class="op">;</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> { createProbedMock } <span class="im">from</span> <span class="st">&quot;@hochgi/test-kit-mock&quot;</span><span class="op">;</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> testUser <span class="op">=</span> { id<span class="op">:</span> <span class="st">&quot;alice&quot;</span><span class="op">,</span> name<span class="op">:</span> <span class="st">&quot;Alice&quot;</span> }<span class="op">;</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> items <span class="op">=</span> [</span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>    { sku<span class="op">:</span> <span class="st">&quot;foo&quot;</span><span class="op">,</span> qty<span class="op">:</span> <span class="dv">2</span><span class="op">,</span> price<span class="op">:</span> <span class="dv">2500</span> }<span class="op">,</span></span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>    { sku<span class="op">:</span> <span class="st">&quot;bar&quot;</span><span class="op">,</span> qty<span class="op">:</span> <span class="dv">1</span><span class="op">,</span> price<span class="op">:</span> <span class="dv">3000</span> }<span class="op">,</span></span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>]<span class="op">;</span></span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a><span class="kw">let</span> rig<span class="op">:</span> Rig <span class="op">|</span> <span class="dt">undefined</span><span class="op">;</span></span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a><span class="fu">afterEach</span>(<span class="kw">async</span> () <span class="kw">=&gt;</span> {</span>
+<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> rig<span class="op">?.</span><span class="fu">close</span>()<span class="op">;</span></span>
+<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a>    vi<span class="op">.</span><span class="fu">useRealTimers</span>()<span class="op">;</span></span>
+<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a>})<span class="op">;</span></span>
+<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-17"><a href="#cb3-17" aria-hidden="true" tabindex="-1"></a><span class="kw">function</span> <span class="fu">createTestRig</span>(options<span class="op">?:</span> { fakeClock<span class="op">?:</span> <span class="dt">boolean</span> }) {</span>
+<span id="cb3-18"><a href="#cb3-18" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> (options<span class="op">?.</span><span class="at">fakeClock</span>) vi<span class="op">.</span><span class="fu">useFakeTimers</span>()<span class="op">;</span></span>
+<span id="cb3-19"><a href="#cb3-19" aria-hidden="true" tabindex="-1"></a>    rig <span class="op">=</span> options<span class="op">?.</span><span class="at">fakeClock</span> <span class="op">?</span> <span class="fu">createRig</span>({ clock<span class="op">:</span> <span class="fu">viFakeClock</span>() }) <span class="op">:</span> <span class="fu">createRig</span>()<span class="op">;</span></span>
+<span id="cb3-20"><a href="#cb3-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-21"><a href="#cb3-21" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> users <span class="op">=</span> rig<span class="op">.</span><span class="fu">attach</span>(<span class="fu">createProbedMock</span><span class="op">&lt;</span>IUserService<span class="op">&gt;</span>({ harness<span class="op">:</span> rig<span class="op">,</span> methods<span class="op">:</span> [<span class="st">&quot;getUser&quot;</span>] }))<span class="op">;</span></span>
+<span id="cb3-22"><a href="#cb3-22" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> inventory <span class="op">=</span> rig<span class="op">.</span><span class="fu">attach</span>(</span>
+<span id="cb3-23"><a href="#cb3-23" aria-hidden="true" tabindex="-1"></a>        <span class="fu">createProbedMock</span><span class="op">&lt;</span>IInventoryService<span class="op">&gt;</span>({ harness<span class="op">:</span> rig<span class="op">,</span> methods<span class="op">:</span> [<span class="st">&quot;reserveStock&quot;</span><span class="op">,</span> <span class="st">&quot;releaseStock&quot;</span>] })<span class="op">,</span></span>
+<span id="cb3-24"><a href="#cb3-24" aria-hidden="true" tabindex="-1"></a>    )<span class="op">;</span></span>
+<span id="cb3-25"><a href="#cb3-25" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> payments <span class="op">=</span> rig<span class="op">.</span><span class="fu">attach</span>(<span class="fu">createProbedMock</span><span class="op">&lt;</span>IPaymentGateway<span class="op">&gt;</span>({ harness<span class="op">:</span> rig<span class="op">,</span> methods<span class="op">:</span> [<span class="st">&quot;charge&quot;</span>] }))<span class="op">;</span></span>
+<span id="cb3-26"><a href="#cb3-26" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> events <span class="op">=</span> rig<span class="op">.</span><span class="fu">attach</span>(<span class="fu">createProbedMock</span><span class="op">&lt;</span>IEventBus<span class="op">&gt;</span>({ harness<span class="op">:</span> rig<span class="op">,</span> methods<span class="op">:</span> [<span class="st">&quot;publish&quot;</span>] }))<span class="op">;</span></span>
+<span id="cb3-27"><a href="#cb3-27" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-28"><a href="#cb3-28" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> service <span class="op">=</span> <span class="kw">new</span> <span class="fu">OrderService</span>({</span>
+<span id="cb3-29"><a href="#cb3-29" aria-hidden="true" tabindex="-1"></a>        users<span class="op">:</span> users<span class="op">.</span><span class="at">adapter</span><span class="op">,</span></span>
+<span id="cb3-30"><a href="#cb3-30" aria-hidden="true" tabindex="-1"></a>        inventory<span class="op">:</span> inventory<span class="op">.</span><span class="at">adapter</span><span class="op">,</span></span>
+<span id="cb3-31"><a href="#cb3-31" aria-hidden="true" tabindex="-1"></a>        payments<span class="op">:</span> payments<span class="op">.</span><span class="at">adapter</span><span class="op">,</span></span>
+<span id="cb3-32"><a href="#cb3-32" aria-hidden="true" tabindex="-1"></a>        events<span class="op">:</span> events<span class="op">.</span><span class="at">adapter</span><span class="op">,</span></span>
+<span id="cb3-33"><a href="#cb3-33" aria-hidden="true" tabindex="-1"></a>    })<span class="op">;</span></span>
+<span id="cb3-34"><a href="#cb3-34" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-35"><a href="#cb3-35" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> {</span>
+<span id="cb3-36"><a href="#cb3-36" aria-hidden="true" tabindex="-1"></a>        rig<span class="op">,</span></span>
+<span id="cb3-37"><a href="#cb3-37" aria-hidden="true" tabindex="-1"></a>        service<span class="op">,</span></span>
+<span id="cb3-38"><a href="#cb3-38" aria-hidden="true" tabindex="-1"></a>        users<span class="op">:</span> users<span class="op">.</span><span class="at">probe</span><span class="op">,</span></span>
+<span id="cb3-39"><a href="#cb3-39" aria-hidden="true" tabindex="-1"></a>        inventory<span class="op">:</span> inventory<span class="op">.</span><span class="at">probe</span><span class="op">,</span></span>
+<span id="cb3-40"><a href="#cb3-40" aria-hidden="true" tabindex="-1"></a>        payments<span class="op">:</span> payments<span class="op">.</span><span class="at">probe</span><span class="op">,</span></span>
+<span id="cb3-41"><a href="#cb3-41" aria-hidden="true" tabindex="-1"></a>        events<span class="op">:</span> events<span class="op">.</span><span class="at">probe</span><span class="op">,</span></span>
+<span id="cb3-42"><a href="#cb3-42" aria-hidden="true" tabindex="-1"></a>    }<span class="op">;</span></span>
+<span id="cb3-43"><a href="#cb3-43" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div>
+<h3 id="a-happy-path-component-test">A happy-path component test</h3>
+<p>For the dependencies the scenario isn’t really about, we can just
+pre-program the answers:</p>
+<div class="sourceCode" id="cb4"><pre
+class="sourceCode typescript"><code class="sourceCode typescript"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="fu">it</span>(<span class="st">&quot;confirms an order and publishes an event&quot;</span><span class="op">,</span> <span class="kw">async</span> () <span class="kw">=&gt;</span> {</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> { service<span class="op">,</span> users<span class="op">,</span> inventory<span class="op">,</span> payments<span class="op">,</span> events } <span class="op">=</span> <span class="fu">createTestRig</span>()<span class="op">;</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>    users<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;getUser&quot;</span>)<span class="op">.</span><span class="fu">always</span>()<span class="op">.</span><span class="fu">answer</span>(testUser)<span class="op">;</span></span>
+<span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>    inventory<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;reserveStock&quot;</span>)<span class="op">.</span><span class="fu">always</span>()<span class="op">.</span><span class="fu">answer</span>(<span class="kw">true</span>)<span class="op">;</span></span>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>    payments<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;charge&quot;</span>)<span class="op">.</span><span class="fu">always</span>()<span class="op">.</span><span class="fu">answer</span>({ success<span class="op">:</span> <span class="kw">true</span><span class="op">,</span> transactionId<span class="op">:</span> <span class="st">&quot;txn-1&quot;</span> })<span class="op">;</span></span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>    events<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;publish&quot;</span>)<span class="op">.</span><span class="fu">always</span>()<span class="op">.</span><span class="fu">answer</span>(<span class="kw">undefined</span>)<span class="op">;</span></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> order <span class="op">=</span> <span class="cf">await</span> service<span class="op">.</span><span class="fu">createOrder</span>(<span class="st">&quot;alice&quot;</span><span class="op">,</span> items)<span class="op">;</span></span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>    <span class="fu">expect</span>(order<span class="op">.</span><span class="at">status</span>)<span class="op">.</span><span class="fu">toBe</span>(<span class="st">&quot;confirmed&quot;</span>)<span class="op">;</span></span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>    events<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;publish&quot;</span>)<span class="op">.</span><span class="at">expect</span><span class="op">.</span><span class="fu">calledTimes</span>(<span class="dv">1</span>)<span class="op">;</span></span>
+<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a>    <span class="fu">expect</span>(events<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;publish&quot;</span>)<span class="op">.</span><span class="at">calls</span>[<span class="dv">0</span>]<span class="op">.</span><span class="at">args</span>[<span class="dv">0</span>])<span class="op">.</span><span class="fu">toBe</span>(<span class="st">&quot;order.confirmed&quot;</span>)<span class="op">;</span></span>
+<span id="cb4-14"><a href="#cb4-14" aria-hidden="true" tabindex="-1"></a>})<span class="op">;</span></span></code></pre></div>
+<p>The whole component runs, with its real logic, and the test only
+talks to it through its boundaries.</p>
+<p>When we do care about a specific interaction, we can intercept it
+while the component is running, inspect it, and only then decide what
+happens next:</p>
+<div class="sourceCode" id="cb5"><pre
+class="sourceCode typescript"><code class="sourceCode typescript"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="fu">it</span>(<span class="st">&quot;charges the computed total&quot;</span><span class="op">,</span> <span class="kw">async</span> () <span class="kw">=&gt;</span> {</span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> { service<span class="op">,</span> users<span class="op">,</span> inventory<span class="op">,</span> payments<span class="op">,</span> events } <span class="op">=</span> <span class="fu">createTestRig</span>()<span class="op">;</span></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a>    users<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;getUser&quot;</span>)<span class="op">.</span><span class="fu">always</span>()<span class="op">.</span><span class="fu">answer</span>(testUser)<span class="op">;</span></span>
+<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a>    inventory<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;reserveStock&quot;</span>)<span class="op">.</span><span class="fu">always</span>()<span class="op">.</span><span class="fu">answer</span>(<span class="kw">true</span>)<span class="op">;</span></span>
+<span id="cb5-6"><a href="#cb5-6" aria-hidden="true" tabindex="-1"></a>    events<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;publish&quot;</span>)<span class="op">.</span><span class="fu">always</span>()<span class="op">.</span><span class="fu">answer</span>(<span class="kw">undefined</span>)<span class="op">;</span></span>
+<span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> orderPromise <span class="op">=</span> service<span class="op">.</span><span class="fu">createOrder</span>(<span class="st">&quot;alice&quot;</span><span class="op">,</span> items)<span class="op">;</span></span>
+<span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> charge <span class="op">=</span> <span class="cf">await</span> payments<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;charge&quot;</span>)<span class="op">.</span><span class="at">expect</span><span class="op">.</span><span class="fu">intercept</span>({ within<span class="op">:</span> <span class="fu">seconds</span>(<span class="dv">1</span>) })<span class="op">;</span></span>
+<span id="cb5-11"><a href="#cb5-11" aria-hidden="true" tabindex="-1"></a>    <span class="fu">expect</span>(charge<span class="op">.</span><span class="at">args</span>)<span class="op">.</span><span class="fu">toEqual</span>([<span class="st">&quot;alice&quot;</span><span class="op">,</span> <span class="dv">8000</span>])<span class="op">;</span></span>
+<span id="cb5-12"><a href="#cb5-12" aria-hidden="true" tabindex="-1"></a>    charge<span class="op">.</span><span class="fu">answer</span>({ success<span class="op">:</span> <span class="kw">true</span><span class="op">,</span> transactionId<span class="op">:</span> <span class="st">&quot;txn-1&quot;</span> })<span class="op">;</span></span>
+<span id="cb5-13"><a href="#cb5-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-14"><a href="#cb5-14" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> <span class="fu">expect</span>(orderPromise)<span class="op">.</span><span class="at">resolves</span><span class="op">.</span><span class="fu">toMatchObject</span>({ status<span class="op">:</span> <span class="st">&quot;confirmed&quot;</span> })<span class="op">;</span></span>
+<span id="cb5-15"><a href="#cb5-15" aria-hidden="true" tabindex="-1"></a>})<span class="op">;</span></span></code></pre></div>
+<h3 id="controlling-time-timeouts-and-failures">Controlling time,
+timeouts and failures</h3>
+<p>This is where probes really shine. A programmable mock that has no
+rule for a call simply parks it: the call stays pending until someone
+settles it, or until the component gives up. Combine that with a fake
+clock, and testing a timeout takes no time at all. With Vitest,
+<code>createTestRig({ fakeClock: true })</code> turns on
+<code>vi.useFakeTimers()</code>, and test-kit’s
+<code>viFakeClock()</code> drives them through the global
+<code>vi</code>, so the Vitest config needs
+<code>globals: true</code>:</p>
+<div class="sourceCode" id="cb6"><pre
+class="sourceCode typescript"><code class="sourceCode typescript"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="fu">it</span>(<span class="st">&quot;times out when the payment gateway never responds&quot;</span><span class="op">,</span> <span class="kw">async</span> () <span class="kw">=&gt;</span> {</span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> { rig<span class="op">,</span> service<span class="op">,</span> users<span class="op">,</span> inventory<span class="op">,</span> payments } <span class="op">=</span> <span class="fu">createTestRig</span>({ fakeClock<span class="op">:</span> <span class="kw">true</span> })<span class="op">;</span></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>    users<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;getUser&quot;</span>)<span class="op">.</span><span class="fu">always</span>()<span class="op">.</span><span class="fu">answer</span>(testUser)<span class="op">;</span></span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>    inventory<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;reserveStock&quot;</span>)<span class="op">.</span><span class="fu">always</span>()<span class="op">.</span><span class="fu">answer</span>(<span class="kw">true</span>)<span class="op">;</span></span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a>    <span class="co">// No rule for payments.on(&quot;charge&quot;): the call stays parked.</span></span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> orderPromise <span class="op">=</span> service<span class="op">.</span><span class="fu">createOrderWithTimeout</span>(<span class="st">&quot;alice&quot;</span><span class="op">,</span> items<span class="op">,</span> <span class="dv">5_000</span>)<span class="op">;</span></span>
+<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Attach the assertion before advancing, so the rejection is never left unhandled.</span></span>
+<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> rejects <span class="op">=</span> <span class="fu">expect</span>(orderPromise)<span class="op">.</span><span class="at">rejects</span><span class="op">.</span><span class="fu">toThrow</span>(<span class="st">&quot;payment timed out&quot;</span>)<span class="op">;</span></span>
+<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Wait until the charge is in flight, and leave it hanging.</span></span>
+<span id="cb6-13"><a href="#cb6-13" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> payments<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;charge&quot;</span>)<span class="op">.</span><span class="at">expect</span><span class="op">.</span><span class="fu">intercept</span>()<span class="op">;</span></span>
+<span id="cb6-14"><a href="#cb6-14" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> rig<span class="op">.</span><span class="at">clock</span><span class="op">.</span><span class="fu">advance</span>(<span class="fu">seconds</span>(<span class="dv">5</span>))<span class="op">;</span></span>
+<span id="cb6-15"><a href="#cb6-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-16"><a href="#cb6-16" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> rejects<span class="op">;</span></span>
+<span id="cb6-17"><a href="#cb6-17" aria-hidden="true" tabindex="-1"></a>})<span class="op">;</span></span></code></pre></div>
+<p>No waiting 5 real seconds, and no flakiness. We wait until the charge
+is in flight, jump the clock forward, and check that the component timed
+out.</p>
+<p>Failures are just as easy to script. Here the payment is declined,
+and we check that the component releases the stock it reserved and
+doesn’t announce an order that never happened:</p>
+<div class="sourceCode" id="cb7"><pre
+class="sourceCode typescript"><code class="sourceCode typescript"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="fu">it</span>(<span class="st">&quot;releases reserved stock and publishes nothing when payment is declined&quot;</span><span class="op">,</span> <span class="kw">async</span> () <span class="kw">=&gt;</span> {</span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> { service<span class="op">,</span> users<span class="op">,</span> inventory<span class="op">,</span> payments<span class="op">,</span> events } <span class="op">=</span> <span class="fu">createTestRig</span>()<span class="op">;</span></span>
+<span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a>    users<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;getUser&quot;</span>)<span class="op">.</span><span class="fu">always</span>()<span class="op">.</span><span class="fu">answer</span>(testUser)<span class="op">;</span></span>
+<span id="cb7-5"><a href="#cb7-5" aria-hidden="true" tabindex="-1"></a>    inventory<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;reserveStock&quot;</span>)<span class="op">.</span><span class="fu">always</span>()<span class="op">.</span><span class="fu">answer</span>(<span class="kw">true</span>)<span class="op">;</span></span>
+<span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a>    inventory<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;releaseStock&quot;</span>)<span class="op">.</span><span class="fu">always</span>()<span class="op">.</span><span class="fu">answer</span>(<span class="kw">undefined</span>)<span class="op">;</span></span>
+<span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a>    payments<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;charge&quot;</span>)<span class="op">.</span><span class="fu">once</span>()<span class="op">.</span><span class="fu">answer</span>({ success<span class="op">:</span> <span class="kw">false</span><span class="op">,</span> error<span class="op">:</span> <span class="st">&quot;declined&quot;</span> })<span class="op">;</span></span>
+<span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-9"><a href="#cb7-9" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> <span class="fu">expect</span>(service<span class="op">.</span><span class="fu">createOrder</span>(<span class="st">&quot;alice&quot;</span><span class="op">,</span> items))<span class="op">.</span><span class="at">rejects</span><span class="op">.</span><span class="fu">toThrow</span>(<span class="st">&quot;declined&quot;</span>)<span class="op">;</span></span>
+<span id="cb7-10"><a href="#cb7-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-11"><a href="#cb7-11" aria-hidden="true" tabindex="-1"></a>    inventory<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;releaseStock&quot;</span>)<span class="op">.</span><span class="at">expect</span><span class="op">.</span><span class="fu">calledTimes</span>(<span class="dv">2</span>)<span class="op">;</span></span>
+<span id="cb7-12"><a href="#cb7-12" aria-hidden="true" tabindex="-1"></a>    events<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;publish&quot;</span>)<span class="op">.</span><span class="at">expect</span><span class="op">.</span><span class="fu">neverCalled</span>()<span class="op">;</span></span>
+<span id="cb7-13"><a href="#cb7-13" aria-hidden="true" tabindex="-1"></a>})<span class="op">;</span></span></code></pre></div>
+<p>A declined payment is still an answer, though. When a dependency
+fails outright, reject the call instead. With the same setup, the error
+comes out of the component just as if the real client had thrown it:</p>
+<div class="sourceCode" id="cb8"><pre
+class="sourceCode typescript"><code class="sourceCode typescript"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>payments<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;charge&quot;</span>)<span class="op">.</span><span class="fu">once</span>()<span class="op">.</span><span class="fu">reject</span>(<span class="kw">new</span> <span class="bu">Error</span>(<span class="st">&quot;gateway unavailable&quot;</span>))<span class="op">;</span></span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="cf">await</span> <span class="fu">expect</span>(service<span class="op">.</span><span class="fu">createOrder</span>(<span class="st">&quot;alice&quot;</span><span class="op">,</span> items))<span class="op">.</span><span class="at">rejects</span><span class="op">.</span><span class="fu">toThrow</span>(<span class="st">&quot;gateway unavailable&quot;</span>)<span class="op">;</span></span></code></pre></div>
+<p>These are the kinds of scenarios that are painful to set up with
+external fakes, and too narrow for unit tests to say much about. With
+probes, they’re just a few lines.</p>
+<h3 id="putting-it-all-together">Putting it all together</h3>
+<p>Let’s finish with something closer to real life.
+<code>CheckoutService.checkout(orderId)</code> loads an order from
+Postgres, charges it, and marks it as paid. The charge gets up to 3
+attempts. Each attempt times out after 2 seconds, and with exponential
+backoff implemented within the component we’re testing, the wait between
+attempts doubles: 100ms, then 200ms. The order id goes to the gateway as
+an idempotency key (a third argument to <code>charge</code>), so a retry
+can’t charge twice. And if marking the order as paid hits a deadlock,
+the <code>UPDATE</code> is retried too.</p>
+<p>For the database, test-kit ships probed adapters for the popular
+Postgres query builders and ORMs, backed by <a
+href="https://pglite.dev">PGlite</a> (real Postgres compiled to WASM,
+running in memory). Here we use the Kysely one. Its probe has one more
+option for a pending query: <strong>forward</strong> it, and the SQL
+runs for real. That’s also what it does by default, so any query the
+test doesn’t care about just works.</p>
+<p>The test starts a single checkout, and awaits that one promise at the
+very end. In between, every dependency gets to misbehave:</p>
+<div class="sourceCode" id="cb9"><pre
+class="sourceCode typescript"><code class="sourceCode typescript"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> { milliseconds } <span class="im">from</span> <span class="st">&quot;@hochgi/test-kit&quot;</span><span class="op">;</span></span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> { createProbedKyselyAdapter } <span class="im">from</span> <span class="st">&quot;@hochgi/test-kit-pg-kysely&quot;</span><span class="op">;</span></span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> { sql<span class="op">,</span> <span class="kw">type</span> Kysely } <span class="im">from</span> <span class="st">&quot;kysely&quot;</span><span class="op">;</span></span>
+<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a><span class="kw">interface</span> Database {</span>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a>    orders<span class="op">:</span> { id<span class="op">:</span> <span class="dt">string</span><span class="op">;</span> user_id<span class="op">:</span> <span class="dt">string</span><span class="op">;</span> total<span class="op">:</span> <span class="dt">number</span><span class="op">;</span> status<span class="op">:</span> <span class="dt">string</span><span class="op">;</span> transaction_id<span class="op">:</span> <span class="dt">string</span> <span class="op">|</span> <span class="dt">null</span> }<span class="op">;</span></span>
+<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> bootstrap <span class="op">=</span> <span class="kw">async</span> (k<span class="op">:</span> Kysely<span class="op">&lt;</span>Database<span class="op">&gt;</span>) <span class="kw">=&gt;</span> {</span>
+<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> <span class="fu">sql</span><span class="vs">`CREATE TABLE orders (</span></span>
+<span id="cb9-11"><a href="#cb9-11" aria-hidden="true" tabindex="-1"></a><span class="vs">        id TEXT PRIMARY KEY,</span></span>
+<span id="cb9-12"><a href="#cb9-12" aria-hidden="true" tabindex="-1"></a><span class="vs">        user_id TEXT NOT NULL,</span></span>
+<span id="cb9-13"><a href="#cb9-13" aria-hidden="true" tabindex="-1"></a><span class="vs">        total INTEGER NOT NULL,</span></span>
+<span id="cb9-14"><a href="#cb9-14" aria-hidden="true" tabindex="-1"></a><span class="vs">        status TEXT NOT NULL,</span></span>
+<span id="cb9-15"><a href="#cb9-15" aria-hidden="true" tabindex="-1"></a><span class="vs">        transaction_id TEXT</span></span>
+<span id="cb9-16"><a href="#cb9-16" aria-hidden="true" tabindex="-1"></a><span class="vs">      )`</span><span class="op">.</span><span class="fu">execute</span>(k)<span class="op">;</span></span>
+<span id="cb9-17"><a href="#cb9-17" aria-hidden="true" tabindex="-1"></a>}<span class="op">;</span></span>
+<span id="cb9-18"><a href="#cb9-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-19"><a href="#cb9-19" aria-hidden="true" tabindex="-1"></a><span class="fu">it</span>(<span class="st">&quot;gets through a flaky gateway and a deadlocked database, on a single awaited promise&quot;</span><span class="op">,</span> <span class="kw">async</span> () <span class="kw">=&gt;</span> {</span>
+<span id="cb9-20"><a href="#cb9-20" aria-hidden="true" tabindex="-1"></a>    vi<span class="op">.</span><span class="fu">useFakeTimers</span>()<span class="op">;</span></span>
+<span id="cb9-21"><a href="#cb9-21" aria-hidden="true" tabindex="-1"></a>    rig <span class="op">=</span> <span class="fu">createRig</span>({ clock<span class="op">:</span> <span class="fu">viFakeClock</span>() })<span class="op">;</span></span>
+<span id="cb9-22"><a href="#cb9-22" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> db <span class="op">=</span> <span class="cf">await</span> rig<span class="op">.</span><span class="fu">attach</span>(<span class="fu">createProbedKyselyAdapter</span><span class="op">&lt;</span>Database<span class="op">&gt;</span>({ harness<span class="op">:</span> rig<span class="op">,</span> bootstrap }))<span class="op">;</span></span>
+<span id="cb9-23"><a href="#cb9-23" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> gateway <span class="op">=</span> rig<span class="op">.</span><span class="fu">attach</span>(<span class="fu">createProbedMock</span><span class="op">&lt;</span>IPaymentGateway<span class="op">&gt;</span>({ harness<span class="op">:</span> rig<span class="op">,</span> methods<span class="op">:</span> [<span class="st">&quot;charge&quot;</span>] }))<span class="op">;</span></span>
+<span id="cb9-24"><a href="#cb9-24" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> db<span class="op">.</span><span class="fu">seed</span>(<span class="st">&quot;orders&quot;</span><span class="op">,</span> [{ id<span class="op">:</span> <span class="st">&quot;order-1&quot;</span><span class="op">,</span> user_id<span class="op">:</span> <span class="st">&quot;alice&quot;</span><span class="op">,</span> total<span class="op">:</span> <span class="dv">8000</span><span class="op">,</span> status<span class="op">:</span> <span class="st">&quot;pending&quot;</span> }])<span class="op">;</span></span>
+<span id="cb9-25"><a href="#cb9-25" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> service <span class="op">=</span> <span class="kw">new</span> <span class="fu">CheckoutService</span>({ db<span class="op">:</span> db<span class="op">.</span><span class="at">adapter</span><span class="op">,</span> payments<span class="op">:</span> gateway<span class="op">.</span><span class="at">adapter</span> })<span class="op">;</span></span>
+<span id="cb9-26"><a href="#cb9-26" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> charge <span class="op">=</span> gateway<span class="op">.</span><span class="at">probe</span><span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;charge&quot;</span>)<span class="op">;</span></span>
+<span id="cb9-27"><a href="#cb9-27" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-28"><a href="#cb9-28" aria-hidden="true" tabindex="-1"></a>    <span class="co">// One promise, started up front, awaited at the very end.</span></span>
+<span id="cb9-29"><a href="#cb9-29" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> receiptPromise <span class="op">=</span> service<span class="op">.</span><span class="fu">checkout</span>(<span class="st">&quot;order-1&quot;</span>)<span class="op">;</span></span>
+<span id="cb9-30"><a href="#cb9-30" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-31"><a href="#cb9-31" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Attempt 1: the connection drops.</span></span>
+<span id="cb9-32"><a href="#cb9-32" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> attempt1 <span class="op">=</span> <span class="cf">await</span> charge<span class="op">.</span><span class="at">expect</span><span class="op">.</span><span class="fu">intercept</span>()<span class="op">;</span></span>
+<span id="cb9-33"><a href="#cb9-33" aria-hidden="true" tabindex="-1"></a>    attempt1<span class="op">.</span><span class="fu">reject</span>(<span class="kw">new</span> <span class="bu">Error</span>(<span class="st">&quot;ECONNRESET&quot;</span>))<span class="op">;</span></span>
+<span id="cb9-34"><a href="#cb9-34" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> rig<span class="op">.</span><span class="at">clock</span><span class="op">.</span><span class="fu">advance</span>(<span class="fu">milliseconds</span>(<span class="dv">100</span>))<span class="op">;</span> <span class="co">// backoff #1</span></span>
+<span id="cb9-35"><a href="#cb9-35" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-36"><a href="#cb9-36" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Attempt 2: the gateway hangs, until the 2s per-attempt timeout gives up on it.</span></span>
+<span id="cb9-37"><a href="#cb9-37" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> attempt2 <span class="op">=</span> <span class="cf">await</span> charge<span class="op">.</span><span class="at">expect</span><span class="op">.</span><span class="fu">intercept</span>()<span class="op">;</span></span>
+<span id="cb9-38"><a href="#cb9-38" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> rig<span class="op">.</span><span class="at">clock</span><span class="op">.</span><span class="fu">advance</span>(<span class="fu">seconds</span>(<span class="dv">2</span>))<span class="op">;</span></span>
+<span id="cb9-39"><a href="#cb9-39" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Backoff #2 doubles to 200ms: a millisecond early, there&#39;s still no retry.</span></span>
+<span id="cb9-40"><a href="#cb9-40" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> rig<span class="op">.</span><span class="at">clock</span><span class="op">.</span><span class="fu">advance</span>(<span class="fu">milliseconds</span>(<span class="dv">199</span>))<span class="op">;</span></span>
+<span id="cb9-41"><a href="#cb9-41" aria-hidden="true" tabindex="-1"></a>    charge<span class="op">.</span><span class="at">expect</span><span class="op">.</span><span class="fu">calledTimes</span>(<span class="dv">2</span>)<span class="op">;</span></span>
+<span id="cb9-42"><a href="#cb9-42" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> rig<span class="op">.</span><span class="at">clock</span><span class="op">.</span><span class="fu">advance</span>(<span class="fu">milliseconds</span>(<span class="dv">1</span>))<span class="op">;</span></span>
+<span id="cb9-43"><a href="#cb9-43" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-44"><a href="#cb9-44" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Attempt 3 is in flight, when the abandoned attempt 2 finally fails, late.</span></span>
+<span id="cb9-45"><a href="#cb9-45" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> attempt3 <span class="op">=</span> <span class="cf">await</span> charge<span class="op">.</span><span class="at">expect</span><span class="op">.</span><span class="fu">intercept</span>()<span class="op">;</span></span>
+<span id="cb9-46"><a href="#cb9-46" aria-hidden="true" tabindex="-1"></a>    attempt2<span class="op">.</span><span class="fu">reject</span>(<span class="kw">new</span> <span class="bu">Error</span>(<span class="st">&quot;socket hang up&quot;</span>))<span class="op">;</span></span>
+<span id="cb9-47"><a href="#cb9-47" aria-hidden="true" tabindex="-1"></a>    attempt3<span class="op">.</span><span class="fu">answer</span>({ success<span class="op">:</span> <span class="kw">true</span><span class="op">,</span> transactionId<span class="op">:</span> <span class="st">&quot;txn-3&quot;</span> })<span class="op">;</span></span>
+<span id="cb9-48"><a href="#cb9-48" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-49"><a href="#cb9-49" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Marking the order as paid deadlocks once. The retry runs for real, on Postgres.</span></span>
+<span id="cb9-50"><a href="#cb9-50" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> update <span class="op">=</span> db<span class="op">.</span><span class="at">probe</span><span class="op">.</span><span class="fu">sql</span>(<span class="ss">/</span><span class="sc">^</span><span class="ss">update/i</span>)<span class="op">;</span></span>
+<span id="cb9-51"><a href="#cb9-51" aria-hidden="true" tabindex="-1"></a>    (<span class="cf">await</span> update<span class="op">.</span><span class="at">expect</span><span class="op">.</span><span class="fu">intercept</span>())<span class="op">.</span><span class="fu">reject</span>(<span class="bu">Object</span><span class="op">.</span><span class="fu">assign</span>(<span class="kw">new</span> <span class="bu">Error</span>(<span class="st">&quot;deadlock detected&quot;</span>)<span class="op">,</span> { code<span class="op">:</span> <span class="st">&quot;40P01&quot;</span> }))<span class="op">;</span></span>
+<span id="cb9-52"><a href="#cb9-52" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> retried <span class="op">=</span> update<span class="op">.</span><span class="at">expect</span><span class="op">.</span><span class="fu">intercept</span>()<span class="op">;</span> <span class="co">// ask before the backoff elapses</span></span>
+<span id="cb9-53"><a href="#cb9-53" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> rig<span class="op">.</span><span class="at">clock</span><span class="op">.</span><span class="fu">advance</span>(<span class="fu">milliseconds</span>(<span class="dv">100</span>))<span class="op">;</span></span>
+<span id="cb9-54"><a href="#cb9-54" aria-hidden="true" tabindex="-1"></a>    (<span class="cf">await</span> retried)<span class="op">.</span><span class="fu">forward</span>()<span class="op">;</span></span>
+<span id="cb9-55"><a href="#cb9-55" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-56"><a href="#cb9-56" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> <span class="fu">expect</span>(receiptPromise)<span class="op">.</span><span class="at">resolves</span><span class="op">.</span><span class="fu">toEqual</span>({ orderId<span class="op">:</span> <span class="st">&quot;order-1&quot;</span><span class="op">,</span> transactionId<span class="op">:</span> <span class="st">&quot;txn-3&quot;</span> })<span class="op">;</span></span>
+<span id="cb9-57"><a href="#cb9-57" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-58"><a href="#cb9-58" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Same idempotency key on every attempt, and the row really changed.</span></span>
+<span id="cb9-59"><a href="#cb9-59" aria-hidden="true" tabindex="-1"></a>    <span class="fu">expect</span>(charge<span class="op">.</span><span class="at">calls</span><span class="op">.</span><span class="fu">map</span>((c) <span class="kw">=&gt;</span> c<span class="op">.</span><span class="at">args</span>[<span class="dv">2</span>]))<span class="op">.</span><span class="fu">toEqual</span>([<span class="st">&quot;order-1&quot;</span><span class="op">,</span> <span class="st">&quot;order-1&quot;</span><span class="op">,</span> <span class="st">&quot;order-1&quot;</span>])<span class="op">;</span></span>
+<span id="cb9-60"><a href="#cb9-60" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> row <span class="op">=</span> <span class="cf">await</span> db<span class="op">.</span><span class="at">adapter</span><span class="op">.</span><span class="fu">selectFrom</span>(<span class="st">&quot;orders&quot;</span>)<span class="op">.</span><span class="fu">selectAll</span>()<span class="op">.</span><span class="fu">executeTakeFirstOrThrow</span>()<span class="op">;</span></span>
+<span id="cb9-61"><a href="#cb9-61" aria-hidden="true" tabindex="-1"></a>    <span class="fu">expect</span>(row)<span class="op">.</span><span class="fu">toMatchObject</span>({ status<span class="op">:</span> <span class="st">&quot;paid&quot;</span><span class="op">,</span> transaction_id<span class="op">:</span> <span class="st">&quot;txn-3&quot;</span> })<span class="op">;</span></span>
+<span id="cb9-62"><a href="#cb9-62" aria-hidden="true" tabindex="-1"></a>})<span class="op">;</span></span></code></pre></div>
+<p>A few things to notice here:</p>
+<ul>
+<li><strong>The late failure.</strong> Attempt 2 fails only after the
+component gave up on it, while attempt 3 is still in flight. Good luck
+setting up that race with a fake HTTP server. And if the component let
+that late error slip through uncaught, Vitest would fail the test with
+an unhandled rejection.</li>
+<li><strong>Timing to the millisecond.</strong> The fake clock doesn’t
+just make the test fast. It lets us check the backoff schedule exactly:
+at 199ms nothing happens, at 200ms the retry goes out.</li>
+<li><strong>Fake and real in the same test.</strong> The same database
+probe fails one query on purpose, then forwards the next one to
+Postgres. At the end, we read the row back and see that it really
+changed.</li>
+<li><strong>Ask before it happens.</strong> The database probe forwards
+queries by default, so a query that arrives before the test asks for it
+has already run. That’s why the test asks for the retried
+<code>UPDATE</code> before advancing the clock. The payment mock has no
+rule for <code>charge</code>, so its calls wait for the test, and
+<code>intercept()</code> finds them even if they arrived first.</li>
+</ul>
+<p>On my machine, the whole test runs in about half a second, including
+booting Postgres.</p>
+<h2 id="summary">Summary</h2>
+<p>To recap:</p>
+<ul>
+<li>The classic testing pyramid forces a choice between fast, cheap unit
+tests that say little about the bigger picture, and expensive
+integration and e2e tests. When AI writes code (and tests) at high
+speed, neither side of that choice is great.</li>
+<li>Component tests, black-box tests of a component in isolation, sit in
+between: meaningful behavior, tested quickly.</li>
+<li>Internal component testing keeps that speed without paying for
+infrastructure, but it asks us to shape the code: hexagonal boundaries,
+injected boundary dependencies, and Goldilocks interfaces.</li>
+<li>test-kit provides the missing piece for TypeScript: adapters
+injected into the component, and probes that let the test observe and
+control every boundary call, including timing, timeouts and
+failures.</li>
+</ul>
+<p>You can find it on <a
+href="https://github.com/hochgi/test-kit">GitHub</a> and on <a
+href="https://www.npmjs.com/package/@hochgi/test-kit">npm as
+<code>@hochgi/test-kit</code></a>. The <a
+href="https://github.com/hochgi/test-kit/blob/main/docs/concepts.md">concepts
+doc</a> goes deeper into the mental model, and the <a
+href="https://github.com/hochgi/test-kit/blob/main/docs/api-surface.md">API
+reference</a> covers the rest.</p>
+<p>But test-kit is only a small cog in a bigger machine: the harness I
+use to keep AI-written code aligned with what I actually meant. In the
+next post, we’ll look at that harness. Stay tuned!</p>
+<section id="footnotes" class="footnotes footnotes-end-of-document"
+role="doc-endnotes">
+<hr />
+<ol>
+<li id="fn1"><p>Maybe, since when ChatGPT got good enough, blogging felt
+so cheap - anyone can generate content. Anyone can write piles of slop.
+So why bother…? Or maybe, more likely, because I’m a lazy hopeless
+procrastinator 😅<a href="#fnref1" class="footnote-back"
+role="doc-backlink">↩︎</a></p></li>
+<li id="fn2"><p>Watch out for those em dashes (—) only AI would bother
+to write. If I’d do it manually, a simple hyphen (-) would probably be
+used instead 🤷🏻‍♂️<a href="#fnref2" class="footnote-back"
+role="doc-backlink">↩︎</a></p></li>
+<li id="fn3"><p>Don’t go all nitpicky on me. I know, I know…
+<strong>YOU</strong> do code manually! With a chisel, carving into stone
+tablets… 🦕<a href="#fnref3" class="footnote-back"
+role="doc-backlink">↩︎</a></p></li>
+<li id="fn4"><p>The classic testing pyramid: If you haven’t seen it
+before, the test pyramid was introduced by Mike Cohn in his book
+<em>Succeeding with Agile</em> (see <a
+href="https://www.mountaingoatsoftware.com/agile/the-forgotten-layer-of-the-test-automation-pyramid">his
+post about it</a>). The idea is simple. Most of your automated tests
+should be unit tests at the bottom: fast, cheap, and good at pointing to
+the exact line that broke. Above them sits a layer of service (or
+integration) tests, and at the top a few end-to-end tests that exercise
+the whole system. The higher you go, the slower, more brittle and more
+expensive the tests get, so you want fewer of them. <a
+href="https://martinfowler.com/bliki/TestPyramid.html">Martin Fowler</a>
+and <a
+href="https://testing.googleblog.com/2015/04/just-say-no-to-more-end-to-end-tests.html">Google’s
+testing blog</a> describe the same shape. Google even suggests a
+70/20/10 split as a first guess: 70% unit tests, 20% integration tests,
+and 10% end-to-end tests.<a href="#fnref4" class="footnote-back"
+role="doc-backlink">↩︎</a></p></li>
+<li id="fn5"><p>I’m well aware of the recent “no tests” hype, since “AI
+does not make mistakes”. Respectfully, I disagree with this horseshit of
+a statement. I may be willing to consider this only for the small pure
+unit tests. But those are so cheap to run that the gain from not writing
+them is negligible.<a href="#fnref5" class="footnote-back"
+role="doc-backlink">↩︎</a></p></li>
+<li id="fn6"><p>We haven’t defined what a “probe” is yet. Patience…<a
+href="#fnref6" class="footnote-back" role="doc-backlink">↩︎</a></p></li>
+<li id="fn7"><p>Because it has to be “just right”<a href="#fnref7"
+class="footnote-back" role="doc-backlink">↩︎</a></p></li>
+<li id="fn8"><p>If you squint your eyes hard enough, “Graphs compose out
+of smaller graphs” looks very similar to “Components compose out of
+smaller components” 🤔<a href="#fnref8" class="footnote-back"
+role="doc-backlink">↩︎</a></p></li>
+</ol>
+</section>
