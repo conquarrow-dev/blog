@@ -2,33 +2,29 @@ Testing in the era of AI
 
 ## Catching up
 I've been silent here for over two years. Perhaps due to the rise of AI[^footnote1]…\
-Well, AI is here and there's no going back - the genie is out of the bottle. So I'm writing a post here, and yes, obviously I'm using AI![^footnote2]
+Well, AI is here and there's no going back - the genie is out of the bottle. So here I am, writing yet another post, and yes, obviously I'm using AI![^footnote2]
 
-A lot has changed in those last couple of years. And I'm no exception. For instance, this blog is a testimony to my favorite language: Scala.\
+A lot has changed in those last couple of years. And I'm no exception. For instance, this blog serves as a testimony to my favorite language: Scala.\
 I no longer code in Scala.\
 As a matter of fact, I no longer code…
 
-Nobody does. We all use AI now.
+Nobody[^footnote3] does. We all use AI now.
 
-And AI can code in any language. I happen to work at a Node.js/TypeScript shop these days, so that's what my coding agent writes.
+And AI codes in all language. I happen to work at a Node.js/TypeScript shop these days, so that's what my coding agent writes.
 
-In this blog post, I'll share some insights I learned the hard way, and tell you about `@hochgi/test-kit`—an OSS project I built to help me get much better guardrails for agentic coding. This is the first standalone post in a planned 3-post series on how I work with AI, and why.
+In this blog post, I want to tell you about `@hochgi/test-kit`—an OSS project I built to help me get much better guardrails for my coding agents. This is the first standalone post in a planned 3-post series on how I work with AI, and why.
 
 ## Another testing lib? Really…?
-No. `test-kit` is not just another testing lib. I actually looked hard for something that does what it does, and tried to avoid writing something like this on my own—but nothing existed. Before I tell you what it is, let's talk about what it tries to solve first.
+No. `test-kit` is not just another testing lib. I actually tried to find something that does what it does, and avoid writing something on my own, but nothing like this existed. Before I tell you what it is, let's talk about what I tried to solve with it first.
 
-So what's the problem? Adhering to the classic [testing pyramid](https://martinfowler.com/bliki/TestPyramid.html), writing tests means we usually opt for the fast, cheap tests that verify small, pure logical units, but in some cases we need slower, more expensive service/integration tests or even end-to-end tests. When AI writes so much of our code, tests become super important. Well, maybe not all tests[^footnote3]. We need to make sure nothing breaks by accident. Luckily, writing tests with AI is cheap too.
+So what's the problem? Adhering to the classic [testing pyramid](https://martinfowler.com/bliki/TestPyramid.html)[^footnote4], we either write fast, cheap tests that verify small pure logical units, or opt for the more expensive service/integration/e2e tests where really needed. When AI writes so much of our code, tests obviously become super important (well, maybe not all tests are equally important[^footnote5]). We must make sure nothing breaks by accident. Luckily, writing tests with AI is cheap too.
 
 But if we stick to the classic pyramid, we end up in one of two places:
 
-- We test units that are too small. Those tests say very little about whether the bigger picture is correct, and they don't give us much context to understand it either.
+- We either test units that are too small. Those tests say very little about whether the bigger picture is correct, and they don't give us much context to understand it either.
 - Or we let the AI bomb us with expensive integration and e2e tests. Then the verification loop becomes so costly that we lose the speed we gained by using AI in the first place.
 
 Writing thousands of lines of code in minutes, and then spending the rest of the day running the verification tests, kind of defeats the purpose…
-
-## The classic testing pyramid
-
-If you haven't seen it before, the test pyramid was introduced by Mike Cohn in his book *Succeeding with Agile* (see [his post about it](https://www.mountaingoatsoftware.com/agile/the-forgotten-layer-of-the-test-automation-pyramid)). The idea is simple. Most of your automated tests should be unit tests at the bottom: fast, cheap, and good at pointing to the exact line that broke. Above them sits a layer of service (or integration) tests, and at the top a few end-to-end tests that exercise the whole system. The higher you go, the slower, more brittle and more expensive the tests get, so you want fewer of them. [Martin Fowler](https://martinfowler.com/bliki/TestPyramid.html) and [Google's testing blog](https://testing.googleblog.com/2015/04/just-say-no-to-more-end-to-end-tests.html) describe the same shape. Google even suggests a 70/20/10 split as a first guess: 70% unit tests, 20% integration tests, and 10% end-to-end tests.
 
 ![The classic testing pyramid: a huge base of unit tests, a middle tier of integration tests, and a small top of e2e / system tests](https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/testing_pyramid_classic.png)
 
@@ -36,7 +32,7 @@ This worked well when humans wrote the code and the tests. Unit tests were cheap
 
 So is there a layer in between, one that tests meaningful behavior like the bigger tests, but stays fast and cheap like unit tests? I think there is: component tests.
 
-## What is component testing?
+## Component Testing?
 
 A component test is a black-box test of a component in isolation. In a nutshell:
 
@@ -53,9 +49,9 @@ The nice thing is that this sits right where the pyramid trade-off hurts. A comp
 
 ## Internal vs. external component testing
 
-There are two ways to isolate a component, and both help with speed.
+There are two ways to isolate a component, and both have different tradeoffs.
 
-**External component testing** runs the component in a container, and fakes its boundary dependencies at the wire/network level. Think of a fake HTTP server standing in for a downstream service, or a real database in a container.
+**External component testing** runs the component in a container, and fakes its boundary dependencies at the wire/network level. Think of a fake HTTP server like [WireMock](https://www.wiremock.io/open-source?utm_source=blog.hochgi.com&utm_medium=referral) standing in for a downstream service, [LocalStack](https://www.localstack.cloud?utm_source=blog.hochgi.com&utm_medium=referral) to fake AWS services, or a real database in a container.
 
 Pros:
 
@@ -81,11 +77,12 @@ Pros:
 - Cheap. It can run locally, with no containers and no cloud.
 - Fakes are easy to maintain.
 - Tests are written at the semantic (high) level, so they're more expressive, and better at catching logical errors.
+- Testing sub-components is possible. Test the parts that matter, and avoid the clutter that comes with testing the entire container for a specific usecase.
 
 Cons:
 
 - The code is not agnostic. It must be shaped in a certain way (hexagonal architecture, dependency injection at component boundaries, and the Goldilocks principle on dependency interfaces). More on that in the next section.
-- I couldn't find a TypeScript framework for this kind of probe-driven, in-process component testing. Hence why I built test-kit!
+- I couldn't find a TypeScript framework for this kind of probe-driven, in-process component testing. Hence the need for test-kit!
 
 ![Internal component testing: the same component with modular plugs at its ports wired to an in-process test control panel and fake clock](https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/component_internal_testing.png)
 
@@ -109,7 +106,7 @@ For component testing, this gives us exactly the boundaries we want to test thro
 
 To swap a real adapter for a fake, the component can't create its dependencies by itself. They have to be injected ([dependency injection](https://martinfowler.com/articles/injection.html)). At the lowest level, those are the leaf dependencies that talk to the outside world: a database client, a cache, a queue, or an HTTP client to another service.
 
-It doesn't stop at leaves, though. Components can compose out of other components, and a test can decide to treat a composite component itself as the boundary instead of wiring all the way down to its leaves. That cuts down on verbosity, because the probe operates at a higher level of abstraction, while everything inside the component under test (its real wiring, middleware, controllers and services) stays real and gets exercised.
+It doesn't stop at leaves, though. Components can compose out of other components, and a test can decide to treat a composite component itself as the boundary instead of wiring all the way down to its leaves. That cuts down on verbosity, because the ~~probe~~(test double)[^footnote6] operates at a higher level of abstraction, while everything inside the component under test (its real wiring, middleware, controllers and services) stays real and gets exercised.
 
 In TypeScript this doesn't need a fancy DI container. Plain constructor injection is enough:
 
@@ -124,10 +121,10 @@ In production, `deps` holds the real clients or sub-components. In a component t
 
 ### The Goldilocks principle
 
-There's one more question: where exactly should the boundary be? Internal component testing works best with clear boundary interfaces, and a good boundary has to strike a delicate balance between being too "thin" and too "fat". I call this the Goldilocks principle (yes, I coined it 😉):
+There's one more question: where exactly should the boundary be? Internal component testing works best with clear boundary interfaces, and a good boundary has to strike a delicate balance between being too "thin" and too "fat". I call this the "Goldilocks Principle"[^footnote7].
 
 - **Too thin:** the tests become verbose, because they have to deal with low-level constructs. They also become fragile, breaking on on-the-wire format changes that would otherwise be transparent to the component.
-- **Too fat:** the seams hide meaningful business logic inside opaque adapters, like logic for parsing, caching, or validating. That logic is no longer exercised, or observed, by the test.
+- **Too fat:** the seams hide meaningful business logic behind opaque adapters, like logic for parsing, caching, buffering, retrying, or validating. That logic is no longer exercised, or observed, by the test.
 
 ![Thin versus fat seam boundaries: a fragile tangled wall plate on the left, a thick opaque vault hiding logic on the right, and a balance scale between them](https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/component_goldilocks_boundary.png)
 
@@ -135,22 +132,28 @@ Just right is a boundary that's fat enough to skip the protocol noise, but thin 
 
 ## Probes: where the idea came from
 
-Before I show how test-kit works, a small detour to my Scala days. The design of test-kit's probes was heavily inspired by the stream test kit of [Akka Streams](https://doc.akka.io/libraries/akka-core/current/stream/stream-testkit.html) (and its fork, [Pekko Streams](https://pekko.apache.org/docs/pekko/1.1/stream/stream-testkit.html)).
+Before I show how test-kit works, a small detour through Scala. The design of test-kit's probes was heavily inspired by the stream test kit of [Akka](https://doc.akka.io/libraries/akka-core/current/stream/stream-testkit.html) (and its fork, [Pekko](https://pekko.apache.org/docs/pekko/1.1/stream/stream-testkit.html)).
 
-Akka Streams models a processing pipeline as a graph of sources, flows and sinks. Graphs compose out of smaller graphs, and once every inlet and outlet is wired, you get a runnable graph. To test a flow (or any composed subgraph), the stream test kit lets you replace the source with a publisher probe and the sink with a subscriber probe:
+Akka Streams models a processing pipeline as a graph of sources, flows and sinks. Graphs compose out of smaller graphs[^footnote8], and once every inlet and outlet is wired, you get a runnable graph. To test a flow (or any composed subgraph), the stream test kit lets you replace the source with a publisher probe and the sink with a subscriber probe:
 
 ```scala
-val (pub, sub) = TestSource.probe[Int].via(flowUnderTest).toMat(TestSink[Int]())(Keep.both).run()
-sub.request(n = 3)
+// Assumes an implicit ActorSystem / ClassicActorSystemProvider is in scope
+val (pub, sub) = TestSource.probe[Int]
+  .via(bufferToPairFlow)
+  .toMat(TestSink.probe[(Int, Int)])(Keep.both)
+  .run()
+
+sub.request(n = 2)
 pub.sendNext(3)
 pub.sendNext(2)
 pub.sendNext(1)
-sub.expectNextUnordered(1, 2, 3)
+sub.expectNext((3, 2))
+sub.expectNoMessage(5.seconds)
+pub.sendNext(0)
+sub.expectNext((1, 0))
 pub.sendError(new Exception("Power surge in the linear subroutine C-47!"))
 val ex = sub.expectError()
 ```
-
-(That's the Pekko syntax. In current Akka versions it's `TestSource[Int]()` and `TestSink[Int]()`.)
 
 The publisher probe (`pub`) decides when input arrives, and can fail the stream with an error. The subscriber probe (`sub`) decides when to pull elements (via `request`), and checks what came out. The test sits on both ends of the graph and controls it while it runs.
 
@@ -163,13 +166,13 @@ In test-kit, every boundary dependency gets a pair: an **adapter** and a **probe
 - The **adapter** is the fake that gets injected into the component. Application code talks to adapters.
 - The **probe** is the test's control panel for that adapter. It records the calls made to the adapter, lets the test pre-program how they are answered, and lets the test grab a pending call and decide its fate: answer it, reject it, or leave it hanging. Test code talks to probes.
 
-A **rig** owns the probes and the shared clock for a test, and cleans everything up at the end.
+When a component is wired with all its ports satisfied using probed test doubles, I call it a **Rig**.
 
 ![A probed fake pair: the component wired into the adapter interface, with the probe mechanism behind it wired out the back to a test console](https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/component_probed_fake_pair.png)
 
 Let's take a small order service. `OrderService.createOrder` loads the user, reserves stock for each item, charges the payment, and publishes an `order.confirmed` event. If the payment is declined, it releases the reserved stock. Its boundary dependencies are `IUserService`, `IInventoryService`, `IPaymentGateway` and `IEventBus`, all injected through the constructor.
 
-First, the test harness:
+First, the test Rig:
 
 ```typescript
 import { createRig, viFakeClock, type Rig } from "@hochgi/test-kit";
@@ -177,15 +180,15 @@ import { createProbedMock } from "@hochgi/test-kit-mock";
 
 let rig: Rig;
 
-function createTestHarness(options?: { fakeClock?: boolean }) {
+function createTestRig(options?: { fakeClock?: boolean }) {
     rig = options?.fakeClock ? createRig({ clock: viFakeClock() }) : createRig();
 
-    const users = rig.attach(createProbedMock<IUserService>({ harness: rig, methods: ["getUser"] }));
+    const users = rig.attach(createProbedMock<IUserService>({ rig, methods: ["getUser"] }));
     const inventory = rig.attach(
-        createProbedMock<IInventoryService>({ harness: rig, methods: ["reserveStock", "releaseStock"] }),
+        createProbedMock<IInventoryService>({ rig, methods: ["reserveStock", "releaseStock"] }),
     );
-    const payments = rig.attach(createProbedMock<IPaymentGateway>({ harness: rig, methods: ["charge"] }));
-    const events = rig.attach(createProbedMock<IEventBus>({ harness: rig, methods: ["publish"] }));
+    const payments = rig.attach(createProbedMock<IPaymentGateway>({ rig, methods: ["charge"] }));
+    const events = rig.attach(createProbedMock<IEventBus>({ rig, methods: ["publish"] }));
 
     const service = new OrderService({
         users: users.adapter,
@@ -210,7 +213,7 @@ For dependencies the scenario isn't really about, we pre-program the answers:
 
 ```typescript
 it("confirms an order and publishes an event", async () => {
-    const { service, users, inventory, payments, events } = createTestHarness();
+    const { service, users, inventory, payments, events } = createTestRig();
 
     users.on("getUser").always().answer(testUser);
     inventory.on("reserveStock").always().answer(true);
@@ -230,7 +233,7 @@ When we do care about a specific interaction, we can intercept it while the comp
 
 ```typescript
 it("charges the computed total", async () => {
-    const { service, users, inventory, payments, events } = createTestHarness();
+    const { service, users, inventory, payments, events } = createTestRig();
 
     users.on("getUser").always().answer(testUser);
     inventory.on("reserveStock").always().answer(true);
@@ -252,7 +255,7 @@ This is where probes really shine. A programmable mock that has no rule for a ca
 
 ```typescript
 it("times out when the payment gateway never responds", async () => {
-    const { service, users, inventory, payments } = createTestHarness({ fakeClock: true });
+    const { service, users, inventory, payments } = createTestRig({ fakeClock: true });
 
     users.on("getUser").always().answer(testUser);
     inventory.on("reserveStock").always().answer(true);
@@ -275,7 +278,7 @@ Failures are just as easy to script. Here the payment is declined, and we check 
 
 ```typescript
 it("releases reserved stock and publishes nothing when payment is declined", async () => {
-    const { service, users, inventory, payments, events } = createTestHarness();
+    const { service, users, inventory, payments, events } = createTestRig();
 
     users.on("getUser").always().answer(testUser);
     inventory.on("reserveStock").always().answer(true);
@@ -309,4 +312,14 @@ But test-kit is only a small cog in a bigger machine: the harness I use to keep 
 
 [^footnote2]: Watch out for those em dashes (—) only AI would bother to write. If I'd do it manually, a simple hyphen (-) would probably be used instead 🤷🏻‍♂️
 
-[^footnote3]: I'm well aware of the recent "no tests" hype, since "AI does not make mistakes". Respectfully, I disagree with this horseshit of a statement. I may be willing to consider this only for the small pure unit tests. But those are so cheap to run that the gain from not writing them is negligible.
+[^footnote3]: Don't go all nitpicky on me. I know know…  **YOU** do code manually! With a chisel, carving into stone tablets… 🦕
+
+[^footnote4]: The classic testing pyramid: If you haven't seen it before, the test pyramid was introduced by Mike Cohn in his book *Succeeding with Agile* (see [his post about it](https://www.mountaingoatsoftware.com/agile/the-forgotten-layer-of-the-test-automation-pyramid)). The idea is simple. Most of your automated tests should be unit tests at the bottom: fast, cheap, and good at pointing to the exact line that broke. Above them sits a layer of service (or integration) tests, and at the top a few end-to-end tests that exercise the whole system. The higher you go, the slower, more brittle and more expensive the tests get, so you want fewer of them. [Martin Fowler](https://martinfowler.com/bliki/TestPyramid.html) and [Google's testing blog](https://testing.googleblog.com/2015/04/just-say-no-to-more-end-to-end-tests.html) describe the same shape. Google even suggests a 70/20/10 split as a first guess: 70% unit tests, 20% integration tests, and 10% end-to-end tests.
+
+[^footnote5]: I'm well aware of the recent "no tests" hype, since "AI does not make mistakes". Respectfully, I disagree with this horseshit of a statement. I may be willing to consider this only for the small pure unit tests. But those are so cheap to run that the gain from not writing them is negligible.
+
+[^footnote6]: We haven't defined what a "probe" is yet. Patience…
+
+[^footnote7]: Because it has to be "just right"
+
+[^footnote8] If you squint your eyes hard enough, "Graphs compose out of smaller graphs" looks very similat to "Components compose out of smaller components" 🤔
