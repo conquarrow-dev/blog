@@ -140,7 +140,7 @@ Before I show how test-kit works, a small detour through Scala. The design of te
 Akka Streams models a processing pipeline as a graph of sources, flows and sinks. Graphs compose out of smaller graphs[^footnote8], and once every inlet and outlet is wired, you get a runnable graph. To test a flow (or any composed subgraph), the stream test kit lets you replace sources with publisher probes and sinks with subscriber probes:
 
 ```scala
-// Assumes an implicit ActorSystem / ClassicActorSystemProvider is in scope
+// Assumes an implicit ActorSystem / ClassicActorSystemProvider
 val (pub, sub) = TestSource.probe[Int]
   .via(bufferToPairFlow)
   .toMat(TestSink.probe[(Int, Int)])(Keep.both)
@@ -154,7 +154,9 @@ sub.expectNext((3, 2))
 sub.expectNoMessage(5.seconds)
 pub.sendNext(0)
 sub.expectNext((1, 0))
-pub.sendError(new Exception("Power surge in the linear subroutine C-47!"))
+pub.sendError(
+  new Exception("Power surge in the linear subroutine C-47!"),
+)
 val ex = sub.expectError()
 ```
 
@@ -254,7 +256,9 @@ For the dependencies the scenario isn't really about, we can just pre-program th
 
 ```typescript
 it("confirms an order and publishes an event", async () => {
-    const { service, users, inventory, payments, events } = createTestRig();
+    const {
+        service, users, inventory, payments, events,
+    } = createTestRig();
 
     users.on("getUser").always().answer(testUser);
     inventory.on("reserveStock").always().answer(true);
@@ -268,7 +272,9 @@ it("confirms an order and publishes an event", async () => {
 
     expect(order.status).toBe("confirmed");
     events.on("publish").expect.calledTimes(1);
-    expect(events.on("publish").calls[0].args[0]).toBe("order.confirmed");
+    expect(events.on("publish").calls[0].args[0]).toBe(
+        "order.confirmed",
+    );
 });
 ```
 
@@ -278,7 +284,9 @@ When we do care about a specific interaction, we can intercept it while the comp
 
 ```typescript
 it("charges the computed total", async () => {
-    const { service, users, inventory, payments, events } = createTestRig();
+    const {
+        service, users, inventory, payments, events,
+    } = createTestRig();
 
     users.on("getUser").always().answer(testUser);
     inventory.on("reserveStock").always().answer(true);
@@ -292,7 +300,9 @@ it("charges the computed total", async () => {
     expect(charge.args).toEqual(["alice", 8000]);
     charge.answer({ success: true, transactionId: "txn-1" });
 
-    await expect(orderPromise).resolves.toMatchObject({ status: "confirmed" });
+    await expect(orderPromise).resolves.toMatchObject({
+        status: "confirmed",
+    });
 });
 ```
 
@@ -310,9 +320,13 @@ it("times out when the payment gateway never responds", async () => {
     inventory.on("reserveStock").always().answer(true);
     // No rule for payments.on("charge"): the call stays parked.
 
-    const orderPromise = service.createOrderWithTimeout("alice", items, 5_000);
-    // Attach assertion before advancing so rejection isn't left unhandled.
-    const rejects = expect(orderPromise).rejects.toThrow("payment timed out");
+    const orderPromise = service.createOrderWithTimeout(
+        "alice", items, 5_000,
+    );
+    // Attach assertion before advancing so it is not left unhandled.
+    const rejects = expect(orderPromise).rejects.toThrow(
+        "payment timed out",
+    );
 
     // Wait until the charge is in flight, and leave it hanging.
     await payments.on("charge").expect.intercept();
@@ -327,13 +341,20 @@ No waiting 5 real seconds, and no flakiness. We wait until the charge is in flig
 Failures are just as easy to script. Here the payment is declined, and we check that the component releases the stock it reserved and doesn't announce an order that never happened:
 
 ```typescript
-it("releases stock and publishes nothing on declined payment", async () => {
-    const { service, users, inventory, payments, events } = createTestRig();
+it(
+    "releases stock and publishes nothing on declined payment",
+    async () => {
+    const {
+        service, users, inventory, payments, events,
+    } = createTestRig();
 
     users.on("getUser").always().answer(testUser);
     inventory.on("reserveStock").always().answer(true);
     inventory.on("releaseStock").always().answer(undefined);
-    payments.on("charge").once().answer({ success: false, error: "declined" });
+    payments.on("charge").once().answer({
+        success: false,
+        error: "declined",
+    });
 
     await expect(
         service.createOrder("alice", items),
@@ -388,11 +409,16 @@ const bootstrap = async (k: Kysely<Database>) => {
       )`.execute(k);
 };
 
-it("handles a flaky gateway and deadlocked DB in one promise", async () => {
+it(
+    "handles a flaky gateway and deadlocked DB in one promise",
+    async () => {
     vi.useFakeTimers();
     rig = createRig({ clock: viFakeClock() });
     const db = await rig.attach(
-        createProbedKyselyAdapter<Database>({ harness: rig, bootstrap }),
+        createProbedKyselyAdapter<Database>({
+            harness: rig,
+            bootstrap,
+        }),
     );
     const gateway = rig.attach(
         createProbedMock<IPaymentGateway>({
@@ -422,7 +448,7 @@ it("handles a flaky gateway and deadlocked DB in one promise", async () => {
     attempt1.reject(new Error("ECONNRESET"));
     await rig.clock.advance(milliseconds(100)); // backoff #1
 
-    // Attempt 2: gateway hangs until the 2s per-attempt timeout gives up.
+    // Attempt 2: gateway hangs until the 2s timeout gives up.
     const attempt2 = await charge.expect.intercept();
     await rig.clock.advance(seconds(2));
     // Backoff #2 doubles to 200ms: 1ms early, still no retry.
@@ -430,7 +456,7 @@ it("handles a flaky gateway and deadlocked DB in one promise", async () => {
     charge.expect.calledTimes(2);
     await rig.clock.advance(milliseconds(1));
 
-    // Attempt 3 is in flight when abandoned attempt 2 finally fails late.
+    // Attempt 3 is in flight when abandoned attempt 2 fails late.
     const attempt3 = await charge.expect.intercept();
     attempt2.reject(new Error("socket hang up"));
     attempt3.answer({ success: true, transactionId: "txn-3" });
@@ -441,7 +467,8 @@ it("handles a flaky gateway and deadlocked DB in one promise", async () => {
         code: "40P01",
     });
     (await update.expect.intercept()).reject(deadlock);
-    const retried = update.expect.intercept(); // ask before backoff elapses
+    // Ask before the backoff elapses.
+    const retried = update.expect.intercept();
     await rig.clock.advance(milliseconds(100));
     (await retried).forward();
 
@@ -450,7 +477,7 @@ it("handles a flaky gateway and deadlocked DB in one promise", async () => {
         transactionId: "txn-3",
     });
 
-    // Same idempotency key on every attempt, and the row really changed.
+    // Same idempotency key on every attempt, and the row changed.
     expect(charge.calls.map((c) => c.args[2])).toEqual([
         "order-1",
         "order-1",
@@ -460,7 +487,10 @@ it("handles a flaky gateway and deadlocked DB in one promise", async () => {
         .selectFrom("orders")
         .selectAll()
         .executeTakeFirstOrThrow();
-    expect(row).toMatchObject({ status: "paid", transaction_id: "txn-3" });
+    expect(row).toMatchObject({
+        status: "paid",
+        transaction_id: "txn-3",
+    });
 });
 ```
 
