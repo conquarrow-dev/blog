@@ -128,11 +128,16 @@ There's one more question: where exactly should the boundary be? Internal compon
 
 Just right is a boundary that's fat enough to skip the protocol noise, but thin enough that the application logic stays inside the component, where the test can see it.
 
-## Probes: where the idea came from
+## Probes
+
+After I made you jump through all the hoops, and you got your code "shaped in this certain way", it can now use "Probes".\
+So what are probes anyway?\
+Probes sit between your component being tested, and the injected dependency (your test double actually…). It is being controlled by the test, and serves as a gate on whatever the component tries to send, or recieve. It can `answer` or `forward`, it can `reject`, and it can just hang the call to simulate a timeout. It also serves as a spy, and lets the test examine (and assert) on anything passed through it.\
+Probes are the center piece of test-kit.
 
 Before I show how test-kit works, a small detour through Scala. The design of test-kit's probes was heavily inspired by the stream test kit of [Akka](https://doc.akka.io/libraries/akka-core/current/stream/stream-testkit.html) (and its fork, [Pekko](https://pekko.apache.org/docs/pekko/1.1/stream/stream-testkit.html)).
 
-Akka Streams models a processing pipeline as a graph of sources, flows and sinks. Graphs compose out of smaller graphs[^footnote8], and once every inlet and outlet is wired, you get a runnable graph. To test a flow (or any composed subgraph), the stream test kit lets you replace the source with a publisher probe and the sink with a subscriber probe:
+Akka Streams models a processing pipeline as a graph of sources, flows and sinks. Graphs compose out of smaller graphs[^footnote8], and once every inlet and outlet is wired, you get a runnable graph. To test a flow (or any composed subgraph), the stream test kit lets you replace sources with publisher probes and sinks with subscriber probes:
 
 ```scala
 // Assumes an implicit ActorSystem / ClassicActorSystemProvider is in scope
