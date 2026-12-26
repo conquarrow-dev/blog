@@ -132,8 +132,8 @@ Just right is a boundary that's fat enough to skip the protocol noise, but thin 
 
 After I made you jump through all the hoops, and you got your code "shaped in this certain way", it can now use "Probes".\
 So what are probes anyway?\
-Probes sit between your component being tested, and the injected dependency (your test double actually…). It is being controlled by the test, and serves as a gate on whatever the component tries to send, or recieve. It can `answer` or `forward`, it can `reject`, and it can just hang the call to simulate a timeout. It also serves as a spy, and lets the test examine (and assert) on anything passed through it.\
-Probes are the center piece of test-kit.
+A probe sits between the component being tested and an injected dependency (your test double, actually…). It's controlled by the test, and serves as a gate on whatever the component tries to send or receive. It can `answer` or `forward`, it can `reject`, and it can just hang the call to simulate a timeout. It also serves as a spy, and lets the test examine (and assert on) anything passed through it.\
+Probes are the centerpiece of test-kit.
 
 Before I show how test-kit works, a small detour through Scala. The design of test-kit's probes was heavily inspired by the stream test kit of [Akka](https://doc.akka.io/libraries/akka-core/current/stream/stream-testkit.html) (and its fork, [Pekko](https://pekko.apache.org/docs/pekko/1.1/stream/stream-testkit.html)).
 
@@ -400,6 +400,8 @@ A few things to notice here:
 - **Ask before it happens.** The database probe forwards queries by default, so a query that arrives before the test asks for it has already run. That's why the test asks for the retried `UPDATE` before advancing the clock. The payment mock has no rule for `charge`, so its calls wait for the test, and `intercept()` finds them even if they arrived first.
 
 On my machine, the whole test runs in about half a second, including booting Postgres.
+
+There's another payoff worth calling out: test-kit is a flaky-test killer. Flaky tests (and the nastiest production bugs) almost always come down to a rare, hard-to-reproduce sequence of events or a timing race. With probes and a fake clock, you control what happens, in what exact order, and how many milliseconds pass in between. Instead of crossing your fingers and re-running a suite ten times hoping to catch a race, you can reproduce it on demand - and lock it down permanently.
 
 ## Summary
 

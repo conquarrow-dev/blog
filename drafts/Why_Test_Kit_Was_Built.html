@@ -49,9 +49,9 @@ gained by using AI in the first place.</li>
 <p>Writing thousands of lines of code in minutes, and then spending the
 rest of the day running the verification tests, kind of defeats the
 purpose…</p>
-<p><img
+<p><img style="box-shadow: none; -webkit-box-shadow: none; background: transparent; border: none; padding: 0;"
 src="https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/testing_pyramid_classic.png"
-alt="The classic testing pyramid: a huge base of unit tests, a middle tier of integration tests, and a small top of e2e / system tests" style="box-shadow: none; -webkit-box-shadow: none; background: transparent; border: none; padding: 0;" /></p>
+alt="The classic testing pyramid: a huge base of unit tests, a middle tier of integration tests, and a small top of e2e / system tests" /></p>
 <p>This worked well when humans wrote the code and the tests. Unit tests
 were cheap to run, and the people writing them understood how the units
 fit together. With AI in the loop, both sides of the trade-off hurt
@@ -75,9 +75,9 @@ does, not about its internal method calls or structure.</li>
 <li><strong>Realistic &amp; lightweight:</strong> more realistic than a
 unit test, but lighter than an end-to-end environment.</li>
 </ul>
-<p><img
+<p><img style="box-shadow: none; -webkit-box-shadow: none; background: transparent; border: none; padding: 0;"
 src="https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/component_blackbox.png"
-alt="A component treated as a black box with varied input and output boundaries" style="box-shadow: none; -webkit-box-shadow: none; background: transparent; border: none; padding: 0;" /></p>
+alt="A component treated as a black box with varied input and output boundaries" /></p>
 <p><a href="https://martinfowler.com/bliki/ComponentTest.html">Martin
 Fowler defines a component test</a> as a test that limits its scope to a
 portion of the system, usually by driving it through internal code
@@ -126,9 +126,9 @@ parallelism that makes the speed gain worth it.</li>
 <li>The tests work at the infra (wire/network) level, so handling
 low-level interactions gets verbose.</li>
 </ul>
-<p><img
+<p><img style="box-shadow: none; -webkit-box-shadow: none; background: transparent; border: none; padding: 0;"
 src="https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/component_external_testing.png"
-alt="External component testing: the black-box component wired over external conduits to external fake dependencies" style="box-shadow: none; -webkit-box-shadow: none; background: transparent; border: none; padding: 0;" /></p>
+alt="External component testing: the black-box component wired over external conduits to external fake dependencies" /></p>
 <p><strong>Internal component testing</strong> runs the component
 in-process, and fakes its boundary dependencies directly at the
 application seam.</p>
@@ -153,9 +153,9 @@ the next section.</li>
 probe-driven, in-process component testing. Hence the need for
 test-kit!</li>
 </ul>
-<p><img
+<p><img style="box-shadow: none; -webkit-box-shadow: none; background: transparent; border: none; padding: 0;"
 src="https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/component_internal_testing.png"
-alt="Internal component testing: the same component with modular plugs at its ports wired to an in-process test control panel and fake clock" style="box-shadow: none; -webkit-box-shadow: none; background: transparent; border: none; padding: 0;" /></p>
+alt="Internal component testing: the same component with modular plugs at its ports wired to an in-process test control panel and fake clock" /></p>
 <p>To be clear, both approaches are black-box from the test’s point of
 view. The difference is where the fakes plug in. External tests fake the
 network, so the code can stay exactly as it is. Internal tests fake the
@@ -163,9 +163,9 @@ dependency inside the process, so the component has to be built in a way
 that lets us inject those fakes. That’s a real constraint, but it’s also
 what makes internal tests fast, cheap, and expressive. So that’s the
 approach test-kit is built for.</p>
-<p><img
+<p><img style="box-shadow: none; -webkit-box-shadow: none; background: transparent; border: none; padding: 0;"
 src="https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/testing_pyramid_component.png"
-alt="A testing pyramid with a thin base of unit tests, a huge component tests tier, a thin integration tests tier, and a small top of e2e / system tests" style="box-shadow: none; -webkit-box-shadow: none; background: transparent; border: none; padding: 0;" /></p>
+alt="A testing pyramid with a thin base of unit tests, a huge component tests tier, a thin integration tests tier, and a small top of e2e / system tests" /></p>
 <p>With component tests carrying most of the weight, unit tests shrink
 to the pure logic that really deserves them, and integration and e2e
 tests go back to being the few checks at the top.</p>
@@ -229,14 +229,24 @@ behind opaque adapters, like logic for parsing, caching, buffering,
 retrying, or validating. That logic is no longer exercised, or observed,
 by the test.</li>
 </ul>
-<p><img
+<p><img style="box-shadow: none; -webkit-box-shadow: none; background: transparent; border: none; padding: 0;"
 src="https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/component_goldilocks_boundary.png"
-alt="Thin versus fat seam boundaries: a fragile tangled wall plate on the left, a thick opaque vault hiding logic on the right, and a balance scale between them" style="box-shadow: none; -webkit-box-shadow: none; background: transparent; border: none; padding: 0;" /></p>
+alt="Thin versus fat seam boundaries: a fragile tangled wall plate on the left, a thick opaque vault hiding logic on the right, and a balance scale between them" /></p>
 <p>Just right is a boundary that’s fat enough to skip the protocol
 noise, but thin enough that the application logic stays inside the
 component, where the test can see it.</p>
-<h2 id="probes-where-the-idea-came-from">Probes: where the idea came
-from</h2>
+<h2 id="probes">Probes</h2>
+<p>After I made you jump through all the hoops, and you got your code
+“shaped in this certain way”, it can now use “Probes”.<br />
+So what are probes anyway?<br />
+A probe sits between the component being tested and an injected
+dependency (your test double, actually…). It’s controlled by the test,
+and serves as a gate on whatever the component tries to send or receive.
+It can <code>answer</code> or <code>forward</code>, it can
+<code>reject</code>, and it can just hang the call to simulate a
+timeout. It also serves as a spy, and lets the test examine (and assert
+on) anything passed through it.<br />
+Probes are the centerpiece of test-kit.</p>
 <p>Before I show how test-kit works, a small detour through Scala. The
 design of test-kit’s probes was heavily inspired by the stream test kit
 of <a
@@ -248,8 +258,8 @@ flows and sinks. Graphs compose out of smaller graphs<a href="#fn8"
 class="footnote-ref" id="fnref8" role="doc-noteref"><sup>8</sup></a>,
 and once every inlet and outlet is wired, you get a runnable graph. To
 test a flow (or any composed subgraph), the stream test kit lets you
-replace the source with a publisher probe and the sink with a subscriber
-probe:</p>
+replace sources with publisher probes and sinks with subscriber
+probes:</p>
 <div class="sourceCode" id="cb2"><pre
 class="sourceCode scala"><code class="sourceCode scala"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="co">// Assumes an implicit ActorSystem / ClassicActorSystemProvider is in scope</span></span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="kw">val</span> <span class="op">(</span>pub<span class="op">,</span> sub<span class="op">)</span> <span class="op">=</span> TestSource<span class="op">.</span>probe<span class="op">[</span><span class="bu">Int</span><span class="op">]</span></span>
@@ -295,9 +305,9 @@ code talks to probes.</li>
 closing them between tests) and the clock they run on. Wire a component
 so that all its ports are satisfied by the rig’s probed doubles, and the
 test controls every boundary it has.</p>
-<p><img
+<p><img style="box-shadow: none; -webkit-box-shadow: none; background: transparent; border: none; padding: 0;"
 src="https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/component_probed_fake_pair.png"
-alt="A probed fake pair: the component wired into the adapter interface, with the probe mechanism behind it wired out the back to a test console" style="box-shadow: none; -webkit-box-shadow: none; background: transparent; border: none; padding: 0;" /></p>
+alt="A probed fake pair: the component wired into the adapter interface, with the probe mechanism behind it wired out the back to a test console" /></p>
 <p>Let’s take a small order service.
 <code>OrderService.createOrder</code> loads the user, reserves stock for
 each item, charges the payment, and publishes an
@@ -554,6 +564,13 @@ rule for <code>charge</code>, so its calls wait for the test, and
 </ul>
 <p>On my machine, the whole test runs in about half a second, including
 booting Postgres.</p>
+<p>There’s another payoff worth calling out: test-kit is a flaky-test
+killer. Flaky tests (and the nastiest production bugs) almost always
+come down to a rare, hard-to-reproduce sequence of events or a timing
+race. With probes and a fake clock, you control what happens, in what
+exact order, and how many milliseconds pass in between. Instead of
+crossing your fingers and re-running a suite ten times hoping to catch a
+race, you can reproduce it on demand - and lock it down permanently.</p>
 <h2 id="summary">Summary</h2>
 <p>To recap:</p>
 <ul>
