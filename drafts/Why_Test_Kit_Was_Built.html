@@ -7,7 +7,7 @@ bottle. So here I am, writing yet another post, and yes, obviously I’m
 using AI!<a href="#fn2" class="footnote-ref" id="fnref2"
 role="doc-noteref"><sup>2</sup></a></p>
 <p>A lot has changed in those last couple of years. And I’m no
-exception. For instance, this blog serves as a testimony to my favorite
+exception. For instance, this blog serves as a testament to my favorite
 language: Scala.<br />
 I no longer code in Scala.<br />
 As a matter of fact, I no longer code…</p>
@@ -52,13 +52,10 @@ purpose…</p>
 <p><img style="box-shadow: none; -webkit-box-shadow: none; background: transparent; border: none; padding: 0;"
 src="https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/testing_pyramid_classic.png"
 alt="The classic testing pyramid: a huge base of unit tests, a middle tier of integration tests, and a small top of e2e / system tests" /></p>
-<p>This worked well when humans wrote the code and the tests. Unit tests
-were cheap to run, and the people writing them understood how the units
-fit together. With AI in the loop, both sides of the trade-off hurt
-more. Small unit tests can all pass while the feature as a whole does
-the wrong thing. And a huge suite of integration and e2e tests,
-generated in minutes, can take forever to run and keep failing for
-reasons that have nothing to do with the change.</p>
+<p>This worked well when humans wrote the code and the tests: unit tests
+were cheap, and the people writing them understood how the units fit
+together. With AI in the loop, both sides of the trade-off hurt much
+more.</p>
 <p>So is there a layer in between, one that tests meaningful behavior
 like the bigger tests, but stays fast and cheap like unit tests? I think
 there is: component tests.</p>
@@ -150,8 +147,12 @@ specific use case.</li>
 and the Goldilocks principle on dependency interfaces). More on that in
 the next section.</li>
 <li>I couldn’t find a TypeScript framework for this kind of
-probe-driven, in-process component testing. Hence the need for
-test-kit!</li>
+probe-driven, in-process component testing. Standard mocking libraries
+like <code>vi.fn()</code> or Jest mocks only stub return values up front
+rather than letting you intercept, park, and race in-flight calls (or
+wrap an in-memory Postgres database), while wire-level tools like MSW or
+Testcontainers push you back into external-style protocol wiring. Hence
+the need for test-kit!</li>
 </ul>
 <p><img style="box-shadow: none; -webkit-box-shadow: none; background: transparent; border: none; padding: 0;"
 src="https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/component_internal_testing.png"
@@ -222,7 +223,7 @@ role="doc-noteref"><sup>7</sup></a>.</p>
 <ul>
 <li><strong>Too thin:</strong> the tests become verbose, because they
 have to deal with low-level constructs. They also become fragile,
-breaking on on-the-wire format changes that would otherwise be
+breaking when the wire format changes, even when that change is
 transparent to the component.</li>
 <li><strong>Too fat:</strong> the seams hide meaningful business logic
 behind opaque adapters, like logic for parsing, caching, buffering,
@@ -287,7 +288,10 @@ way. Components compose out of smaller components, and once every
 boundary is wired, you have something runnable. Whether an edge leads to
 a leaf dependency or to another component, all of the component’s inlets
 and outlets are known. So why not attach a probe at each of those edges
-too? That’s the idea behind test-kit.</p>
+too? That’s the idea behind test-kit. In the examples below, the test
+drives the component directly through its public methods and probes its
+outbound dependency seams (though event- or message-driven components
+can be probed on the way in too).</p>
 <h2 id="using-test-kit">Using test-kit</h2>
 <p>In test-kit, every boundary dependency gets a pair: an
 <strong>adapter</strong> and a <strong>probe</strong>.</p>
@@ -301,10 +305,10 @@ and decide its fate: answer it, reject it, or leave it hanging. Test
 code talks to probes.</li>
 </ul>
 <p>All the probed test doubles of a test are attached to a
-<strong>Rig</strong>. The rig owns their lifecycle (resetting and
-closing them between tests) and the clock they run on. Wire a component
-so that all its ports are satisfied by the rig’s probed doubles, and the
-test controls every boundary it has.</p>
+<strong>Rig</strong>. The rig owns their lifecycle, so the test can
+reset or close them together between tests, along with the clock they
+run on. Wire a component so that all its ports are satisfied by the
+rig’s probed doubles, and the test controls every boundary it has.</p>
 <p><img style="box-shadow: none; -webkit-box-shadow: none; background: transparent; border: none; padding: 0;"
 src="https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/component_probed_fake_pair.png"
 alt="A probed fake pair: the component wired into the adapter interface, with the probe mechanism behind it wired out the back to a test console" /></p>
@@ -317,51 +321,79 @@ releases the reserved stock. Its boundary dependencies are
 <code>IPaymentGateway</code> and <code>IEventBus</code>, all injected
 through the constructor.</p>
 <p>First, the test setup: a couple of fixtures, and a helper that wires
-the service to a fresh rig, and closes it after each test:</p>
+the service to a fresh rig and closes it after each test (note: with
+Vitest, <code>viFakeClock()</code> drives fake timers through the global
+<code>vi</code>, so the Vitest config needs
+<code>globals: true</code>):</p>
 <div class="sourceCode" id="cb3"><pre
-class="sourceCode typescript"><code class="sourceCode typescript"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> { createRig<span class="op">,</span> seconds<span class="op">,</span> viFakeClock<span class="op">,</span> <span class="kw">type</span> Rig } <span class="im">from</span> <span class="st">&quot;@hochgi/test-kit&quot;</span><span class="op">;</span></span>
-<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> { createProbedMock } <span class="im">from</span> <span class="st">&quot;@hochgi/test-kit-mock&quot;</span><span class="op">;</span></span>
-<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> testUser <span class="op">=</span> { id<span class="op">:</span> <span class="st">&quot;alice&quot;</span><span class="op">,</span> name<span class="op">:</span> <span class="st">&quot;Alice&quot;</span> }<span class="op">;</span></span>
-<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> items <span class="op">=</span> [</span>
-<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>    { sku<span class="op">:</span> <span class="st">&quot;foo&quot;</span><span class="op">,</span> qty<span class="op">:</span> <span class="dv">2</span><span class="op">,</span> price<span class="op">:</span> <span class="dv">2500</span> }<span class="op">,</span></span>
-<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>    { sku<span class="op">:</span> <span class="st">&quot;bar&quot;</span><span class="op">,</span> qty<span class="op">:</span> <span class="dv">1</span><span class="op">,</span> price<span class="op">:</span> <span class="dv">3000</span> }<span class="op">,</span></span>
-<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>]<span class="op">;</span></span>
-<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a><span class="kw">let</span> rig<span class="op">:</span> Rig <span class="op">|</span> <span class="dt">undefined</span><span class="op">;</span></span>
-<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a><span class="fu">afterEach</span>(<span class="kw">async</span> () <span class="kw">=&gt;</span> {</span>
-<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> rig<span class="op">?.</span><span class="fu">close</span>()<span class="op">;</span></span>
-<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a>    vi<span class="op">.</span><span class="fu">useRealTimers</span>()<span class="op">;</span></span>
-<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a>})<span class="op">;</span></span>
+class="sourceCode typescript"><code class="sourceCode typescript"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> {</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a>    createRig<span class="op">,</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>    seconds<span class="op">,</span></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>    viFakeClock<span class="op">,</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>    <span class="kw">type</span> Rig<span class="op">,</span></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>} <span class="im">from</span> <span class="st">&quot;@hochgi/test-kit&quot;</span><span class="op">;</span></span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> { createProbedMock } <span class="im">from</span> <span class="st">&quot;@hochgi/test-kit-mock&quot;</span><span class="op">;</span></span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> testUser <span class="op">=</span> { id<span class="op">:</span> <span class="st">&quot;alice&quot;</span><span class="op">,</span> name<span class="op">:</span> <span class="st">&quot;Alice&quot;</span> }<span class="op">;</span></span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> items <span class="op">=</span> [</span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a>    { sku<span class="op">:</span> <span class="st">&quot;foo&quot;</span><span class="op">,</span> qty<span class="op">:</span> <span class="dv">2</span><span class="op">,</span> price<span class="op">:</span> <span class="dv">2500</span> }<span class="op">,</span></span>
+<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a>    { sku<span class="op">:</span> <span class="st">&quot;bar&quot;</span><span class="op">,</span> qty<span class="op">:</span> <span class="dv">1</span><span class="op">,</span> price<span class="op">:</span> <span class="dv">3000</span> }<span class="op">,</span></span>
+<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a>]<span class="op">;</span></span>
+<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a><span class="kw">let</span> rig<span class="op">:</span> Rig <span class="op">|</span> <span class="dt">undefined</span><span class="op">;</span></span>
 <span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-17"><a href="#cb3-17" aria-hidden="true" tabindex="-1"></a><span class="kw">function</span> <span class="fu">createTestRig</span>(options<span class="op">?:</span> { fakeClock<span class="op">?:</span> <span class="dt">boolean</span> }) {</span>
-<span id="cb3-18"><a href="#cb3-18" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> (options<span class="op">?.</span><span class="at">fakeClock</span>) vi<span class="op">.</span><span class="fu">useFakeTimers</span>()<span class="op">;</span></span>
-<span id="cb3-19"><a href="#cb3-19" aria-hidden="true" tabindex="-1"></a>    rig <span class="op">=</span> options<span class="op">?.</span><span class="at">fakeClock</span> <span class="op">?</span> <span class="fu">createRig</span>({ clock<span class="op">:</span> <span class="fu">viFakeClock</span>() }) <span class="op">:</span> <span class="fu">createRig</span>()<span class="op">;</span></span>
-<span id="cb3-20"><a href="#cb3-20" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-21"><a href="#cb3-21" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> users <span class="op">=</span> rig<span class="op">.</span><span class="fu">attach</span>(<span class="fu">createProbedMock</span><span class="op">&lt;</span>IUserService<span class="op">&gt;</span>({ harness<span class="op">:</span> rig<span class="op">,</span> methods<span class="op">:</span> [<span class="st">&quot;getUser&quot;</span>] }))<span class="op">;</span></span>
-<span id="cb3-22"><a href="#cb3-22" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> inventory <span class="op">=</span> rig<span class="op">.</span><span class="fu">attach</span>(</span>
-<span id="cb3-23"><a href="#cb3-23" aria-hidden="true" tabindex="-1"></a>        <span class="fu">createProbedMock</span><span class="op">&lt;</span>IInventoryService<span class="op">&gt;</span>({ harness<span class="op">:</span> rig<span class="op">,</span> methods<span class="op">:</span> [<span class="st">&quot;reserveStock&quot;</span><span class="op">,</span> <span class="st">&quot;releaseStock&quot;</span>] })<span class="op">,</span></span>
-<span id="cb3-24"><a href="#cb3-24" aria-hidden="true" tabindex="-1"></a>    )<span class="op">;</span></span>
-<span id="cb3-25"><a href="#cb3-25" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> payments <span class="op">=</span> rig<span class="op">.</span><span class="fu">attach</span>(<span class="fu">createProbedMock</span><span class="op">&lt;</span>IPaymentGateway<span class="op">&gt;</span>({ harness<span class="op">:</span> rig<span class="op">,</span> methods<span class="op">:</span> [<span class="st">&quot;charge&quot;</span>] }))<span class="op">;</span></span>
-<span id="cb3-26"><a href="#cb3-26" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> events <span class="op">=</span> rig<span class="op">.</span><span class="fu">attach</span>(<span class="fu">createProbedMock</span><span class="op">&lt;</span>IEventBus<span class="op">&gt;</span>({ harness<span class="op">:</span> rig<span class="op">,</span> methods<span class="op">:</span> [<span class="st">&quot;publish&quot;</span>] }))<span class="op">;</span></span>
+<span id="cb3-17"><a href="#cb3-17" aria-hidden="true" tabindex="-1"></a><span class="fu">afterEach</span>(<span class="kw">async</span> () <span class="kw">=&gt;</span> {</span>
+<span id="cb3-18"><a href="#cb3-18" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> rig<span class="op">?.</span><span class="fu">close</span>()<span class="op">;</span></span>
+<span id="cb3-19"><a href="#cb3-19" aria-hidden="true" tabindex="-1"></a>    vi<span class="op">.</span><span class="fu">useRealTimers</span>()<span class="op">;</span></span>
+<span id="cb3-20"><a href="#cb3-20" aria-hidden="true" tabindex="-1"></a>})<span class="op">;</span></span>
+<span id="cb3-21"><a href="#cb3-21" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-22"><a href="#cb3-22" aria-hidden="true" tabindex="-1"></a><span class="kw">function</span> <span class="fu">createTestRig</span>(options<span class="op">?:</span> { fakeClock<span class="op">?:</span> <span class="dt">boolean</span> }) {</span>
+<span id="cb3-23"><a href="#cb3-23" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span> (options<span class="op">?.</span><span class="at">fakeClock</span>) vi<span class="op">.</span><span class="fu">useFakeTimers</span>()<span class="op">;</span></span>
+<span id="cb3-24"><a href="#cb3-24" aria-hidden="true" tabindex="-1"></a>    rig <span class="op">=</span> options<span class="op">?.</span><span class="at">fakeClock</span></span>
+<span id="cb3-25"><a href="#cb3-25" aria-hidden="true" tabindex="-1"></a>        <span class="op">?</span> <span class="fu">createRig</span>({ clock<span class="op">:</span> <span class="fu">viFakeClock</span>() })</span>
+<span id="cb3-26"><a href="#cb3-26" aria-hidden="true" tabindex="-1"></a>        <span class="op">:</span> <span class="fu">createRig</span>()<span class="op">;</span></span>
 <span id="cb3-27"><a href="#cb3-27" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-28"><a href="#cb3-28" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> service <span class="op">=</span> <span class="kw">new</span> <span class="fu">OrderService</span>({</span>
-<span id="cb3-29"><a href="#cb3-29" aria-hidden="true" tabindex="-1"></a>        users<span class="op">:</span> users<span class="op">.</span><span class="at">adapter</span><span class="op">,</span></span>
-<span id="cb3-30"><a href="#cb3-30" aria-hidden="true" tabindex="-1"></a>        inventory<span class="op">:</span> inventory<span class="op">.</span><span class="at">adapter</span><span class="op">,</span></span>
-<span id="cb3-31"><a href="#cb3-31" aria-hidden="true" tabindex="-1"></a>        payments<span class="op">:</span> payments<span class="op">.</span><span class="at">adapter</span><span class="op">,</span></span>
-<span id="cb3-32"><a href="#cb3-32" aria-hidden="true" tabindex="-1"></a>        events<span class="op">:</span> events<span class="op">.</span><span class="at">adapter</span><span class="op">,</span></span>
-<span id="cb3-33"><a href="#cb3-33" aria-hidden="true" tabindex="-1"></a>    })<span class="op">;</span></span>
-<span id="cb3-34"><a href="#cb3-34" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-35"><a href="#cb3-35" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> {</span>
-<span id="cb3-36"><a href="#cb3-36" aria-hidden="true" tabindex="-1"></a>        rig<span class="op">,</span></span>
-<span id="cb3-37"><a href="#cb3-37" aria-hidden="true" tabindex="-1"></a>        service<span class="op">,</span></span>
-<span id="cb3-38"><a href="#cb3-38" aria-hidden="true" tabindex="-1"></a>        users<span class="op">:</span> users<span class="op">.</span><span class="at">probe</span><span class="op">,</span></span>
-<span id="cb3-39"><a href="#cb3-39" aria-hidden="true" tabindex="-1"></a>        inventory<span class="op">:</span> inventory<span class="op">.</span><span class="at">probe</span><span class="op">,</span></span>
-<span id="cb3-40"><a href="#cb3-40" aria-hidden="true" tabindex="-1"></a>        payments<span class="op">:</span> payments<span class="op">.</span><span class="at">probe</span><span class="op">,</span></span>
-<span id="cb3-41"><a href="#cb3-41" aria-hidden="true" tabindex="-1"></a>        events<span class="op">:</span> events<span class="op">.</span><span class="at">probe</span><span class="op">,</span></span>
-<span id="cb3-42"><a href="#cb3-42" aria-hidden="true" tabindex="-1"></a>    }<span class="op">;</span></span>
-<span id="cb3-43"><a href="#cb3-43" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div>
+<span id="cb3-28"><a href="#cb3-28" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> users <span class="op">=</span> rig<span class="op">.</span><span class="fu">attach</span>(</span>
+<span id="cb3-29"><a href="#cb3-29" aria-hidden="true" tabindex="-1"></a>        <span class="fu">createProbedMock</span><span class="op">&lt;</span>IUserService<span class="op">&gt;</span>({</span>
+<span id="cb3-30"><a href="#cb3-30" aria-hidden="true" tabindex="-1"></a>            harness<span class="op">:</span> rig<span class="op">,</span></span>
+<span id="cb3-31"><a href="#cb3-31" aria-hidden="true" tabindex="-1"></a>            methods<span class="op">:</span> [<span class="st">&quot;getUser&quot;</span>]<span class="op">,</span></span>
+<span id="cb3-32"><a href="#cb3-32" aria-hidden="true" tabindex="-1"></a>        })<span class="op">,</span></span>
+<span id="cb3-33"><a href="#cb3-33" aria-hidden="true" tabindex="-1"></a>    )<span class="op">;</span></span>
+<span id="cb3-34"><a href="#cb3-34" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> inventory <span class="op">=</span> rig<span class="op">.</span><span class="fu">attach</span>(</span>
+<span id="cb3-35"><a href="#cb3-35" aria-hidden="true" tabindex="-1"></a>        <span class="fu">createProbedMock</span><span class="op">&lt;</span>IInventoryService<span class="op">&gt;</span>({</span>
+<span id="cb3-36"><a href="#cb3-36" aria-hidden="true" tabindex="-1"></a>            harness<span class="op">:</span> rig<span class="op">,</span></span>
+<span id="cb3-37"><a href="#cb3-37" aria-hidden="true" tabindex="-1"></a>            methods<span class="op">:</span> [<span class="st">&quot;reserveStock&quot;</span><span class="op">,</span> <span class="st">&quot;releaseStock&quot;</span>]<span class="op">,</span></span>
+<span id="cb3-38"><a href="#cb3-38" aria-hidden="true" tabindex="-1"></a>        })<span class="op">,</span></span>
+<span id="cb3-39"><a href="#cb3-39" aria-hidden="true" tabindex="-1"></a>    )<span class="op">;</span></span>
+<span id="cb3-40"><a href="#cb3-40" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> payments <span class="op">=</span> rig<span class="op">.</span><span class="fu">attach</span>(</span>
+<span id="cb3-41"><a href="#cb3-41" aria-hidden="true" tabindex="-1"></a>        <span class="fu">createProbedMock</span><span class="op">&lt;</span>IPaymentGateway<span class="op">&gt;</span>({</span>
+<span id="cb3-42"><a href="#cb3-42" aria-hidden="true" tabindex="-1"></a>            harness<span class="op">:</span> rig<span class="op">,</span></span>
+<span id="cb3-43"><a href="#cb3-43" aria-hidden="true" tabindex="-1"></a>            methods<span class="op">:</span> [<span class="st">&quot;charge&quot;</span>]<span class="op">,</span></span>
+<span id="cb3-44"><a href="#cb3-44" aria-hidden="true" tabindex="-1"></a>        })<span class="op">,</span></span>
+<span id="cb3-45"><a href="#cb3-45" aria-hidden="true" tabindex="-1"></a>    )<span class="op">;</span></span>
+<span id="cb3-46"><a href="#cb3-46" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> events <span class="op">=</span> rig<span class="op">.</span><span class="fu">attach</span>(</span>
+<span id="cb3-47"><a href="#cb3-47" aria-hidden="true" tabindex="-1"></a>        <span class="fu">createProbedMock</span><span class="op">&lt;</span>IEventBus<span class="op">&gt;</span>({</span>
+<span id="cb3-48"><a href="#cb3-48" aria-hidden="true" tabindex="-1"></a>            harness<span class="op">:</span> rig<span class="op">,</span></span>
+<span id="cb3-49"><a href="#cb3-49" aria-hidden="true" tabindex="-1"></a>            methods<span class="op">:</span> [<span class="st">&quot;publish&quot;</span>]<span class="op">,</span></span>
+<span id="cb3-50"><a href="#cb3-50" aria-hidden="true" tabindex="-1"></a>        })<span class="op">,</span></span>
+<span id="cb3-51"><a href="#cb3-51" aria-hidden="true" tabindex="-1"></a>    )<span class="op">;</span></span>
+<span id="cb3-52"><a href="#cb3-52" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-53"><a href="#cb3-53" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> service <span class="op">=</span> <span class="kw">new</span> <span class="fu">OrderService</span>({</span>
+<span id="cb3-54"><a href="#cb3-54" aria-hidden="true" tabindex="-1"></a>        users<span class="op">:</span> users<span class="op">.</span><span class="at">adapter</span><span class="op">,</span></span>
+<span id="cb3-55"><a href="#cb3-55" aria-hidden="true" tabindex="-1"></a>        inventory<span class="op">:</span> inventory<span class="op">.</span><span class="at">adapter</span><span class="op">,</span></span>
+<span id="cb3-56"><a href="#cb3-56" aria-hidden="true" tabindex="-1"></a>        payments<span class="op">:</span> payments<span class="op">.</span><span class="at">adapter</span><span class="op">,</span></span>
+<span id="cb3-57"><a href="#cb3-57" aria-hidden="true" tabindex="-1"></a>        events<span class="op">:</span> events<span class="op">.</span><span class="at">adapter</span><span class="op">,</span></span>
+<span id="cb3-58"><a href="#cb3-58" aria-hidden="true" tabindex="-1"></a>    })<span class="op">;</span></span>
+<span id="cb3-59"><a href="#cb3-59" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-60"><a href="#cb3-60" aria-hidden="true" tabindex="-1"></a>    <span class="cf">return</span> {</span>
+<span id="cb3-61"><a href="#cb3-61" aria-hidden="true" tabindex="-1"></a>        rig<span class="op">,</span></span>
+<span id="cb3-62"><a href="#cb3-62" aria-hidden="true" tabindex="-1"></a>        service<span class="op">,</span></span>
+<span id="cb3-63"><a href="#cb3-63" aria-hidden="true" tabindex="-1"></a>        users<span class="op">:</span> users<span class="op">.</span><span class="at">probe</span><span class="op">,</span></span>
+<span id="cb3-64"><a href="#cb3-64" aria-hidden="true" tabindex="-1"></a>        inventory<span class="op">:</span> inventory<span class="op">.</span><span class="at">probe</span><span class="op">,</span></span>
+<span id="cb3-65"><a href="#cb3-65" aria-hidden="true" tabindex="-1"></a>        payments<span class="op">:</span> payments<span class="op">.</span><span class="at">probe</span><span class="op">,</span></span>
+<span id="cb3-66"><a href="#cb3-66" aria-hidden="true" tabindex="-1"></a>        events<span class="op">:</span> events<span class="op">.</span><span class="at">probe</span><span class="op">,</span></span>
+<span id="cb3-67"><a href="#cb3-67" aria-hidden="true" tabindex="-1"></a>    }<span class="op">;</span></span>
+<span id="cb3-68"><a href="#cb3-68" aria-hidden="true" tabindex="-1"></a>}</span></code></pre></div>
 <h3 id="a-happy-path-component-test">A happy-path component test</h3>
 <p>For the dependencies the scenario isn’t really about, we can just
 pre-program the answers:</p>
@@ -371,15 +403,18 @@ class="sourceCode typescript"><code class="sourceCode typescript"><span id="cb4-
 <span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a>    users<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;getUser&quot;</span>)<span class="op">.</span><span class="fu">always</span>()<span class="op">.</span><span class="fu">answer</span>(testUser)<span class="op">;</span></span>
 <span id="cb4-5"><a href="#cb4-5" aria-hidden="true" tabindex="-1"></a>    inventory<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;reserveStock&quot;</span>)<span class="op">.</span><span class="fu">always</span>()<span class="op">.</span><span class="fu">answer</span>(<span class="kw">true</span>)<span class="op">;</span></span>
-<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>    payments<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;charge&quot;</span>)<span class="op">.</span><span class="fu">always</span>()<span class="op">.</span><span class="fu">answer</span>({ success<span class="op">:</span> <span class="kw">true</span><span class="op">,</span> transactionId<span class="op">:</span> <span class="st">&quot;txn-1&quot;</span> })<span class="op">;</span></span>
-<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>    events<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;publish&quot;</span>)<span class="op">.</span><span class="fu">always</span>()<span class="op">.</span><span class="fu">answer</span>(<span class="kw">undefined</span>)<span class="op">;</span></span>
-<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> order <span class="op">=</span> <span class="cf">await</span> service<span class="op">.</span><span class="fu">createOrder</span>(<span class="st">&quot;alice&quot;</span><span class="op">,</span> items)<span class="op">;</span></span>
-<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a>    <span class="fu">expect</span>(order<span class="op">.</span><span class="at">status</span>)<span class="op">.</span><span class="fu">toBe</span>(<span class="st">&quot;confirmed&quot;</span>)<span class="op">;</span></span>
-<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>    events<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;publish&quot;</span>)<span class="op">.</span><span class="at">expect</span><span class="op">.</span><span class="fu">calledTimes</span>(<span class="dv">1</span>)<span class="op">;</span></span>
-<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a>    <span class="fu">expect</span>(events<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;publish&quot;</span>)<span class="op">.</span><span class="at">calls</span>[<span class="dv">0</span>]<span class="op">.</span><span class="at">args</span>[<span class="dv">0</span>])<span class="op">.</span><span class="fu">toBe</span>(<span class="st">&quot;order.confirmed&quot;</span>)<span class="op">;</span></span>
-<span id="cb4-14"><a href="#cb4-14" aria-hidden="true" tabindex="-1"></a>})<span class="op">;</span></span></code></pre></div>
+<span id="cb4-6"><a href="#cb4-6" aria-hidden="true" tabindex="-1"></a>    payments<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;charge&quot;</span>)<span class="op">.</span><span class="fu">always</span>()<span class="op">.</span><span class="fu">answer</span>({</span>
+<span id="cb4-7"><a href="#cb4-7" aria-hidden="true" tabindex="-1"></a>        success<span class="op">:</span> <span class="kw">true</span><span class="op">,</span></span>
+<span id="cb4-8"><a href="#cb4-8" aria-hidden="true" tabindex="-1"></a>        transactionId<span class="op">:</span> <span class="st">&quot;txn-1&quot;</span><span class="op">,</span></span>
+<span id="cb4-9"><a href="#cb4-9" aria-hidden="true" tabindex="-1"></a>    })<span class="op">;</span></span>
+<span id="cb4-10"><a href="#cb4-10" aria-hidden="true" tabindex="-1"></a>    events<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;publish&quot;</span>)<span class="op">.</span><span class="fu">always</span>()<span class="op">.</span><span class="fu">answer</span>(<span class="kw">undefined</span>)<span class="op">;</span></span>
+<span id="cb4-11"><a href="#cb4-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-12"><a href="#cb4-12" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> order <span class="op">=</span> <span class="cf">await</span> service<span class="op">.</span><span class="fu">createOrder</span>(<span class="st">&quot;alice&quot;</span><span class="op">,</span> items)<span class="op">;</span></span>
+<span id="cb4-13"><a href="#cb4-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb4-14"><a href="#cb4-14" aria-hidden="true" tabindex="-1"></a>    <span class="fu">expect</span>(order<span class="op">.</span><span class="at">status</span>)<span class="op">.</span><span class="fu">toBe</span>(<span class="st">&quot;confirmed&quot;</span>)<span class="op">;</span></span>
+<span id="cb4-15"><a href="#cb4-15" aria-hidden="true" tabindex="-1"></a>    events<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;publish&quot;</span>)<span class="op">.</span><span class="at">expect</span><span class="op">.</span><span class="fu">calledTimes</span>(<span class="dv">1</span>)<span class="op">;</span></span>
+<span id="cb4-16"><a href="#cb4-16" aria-hidden="true" tabindex="-1"></a>    <span class="fu">expect</span>(events<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;publish&quot;</span>)<span class="op">.</span><span class="at">calls</span>[<span class="dv">0</span>]<span class="op">.</span><span class="at">args</span>[<span class="dv">0</span>])<span class="op">.</span><span class="fu">toBe</span>(<span class="st">&quot;order.confirmed&quot;</span>)<span class="op">;</span></span>
+<span id="cb4-17"><a href="#cb4-17" aria-hidden="true" tabindex="-1"></a>})<span class="op">;</span></span></code></pre></div>
 <p>The whole component runs, with its real logic, and the test only
 talks to it through its boundaries.</p>
 <p>When we do care about a specific interaction, we can intercept it
@@ -395,41 +430,41 @@ class="sourceCode typescript"><code class="sourceCode typescript"><span id="cb5-
 <span id="cb5-7"><a href="#cb5-7" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb5-8"><a href="#cb5-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> orderPromise <span class="op">=</span> service<span class="op">.</span><span class="fu">createOrder</span>(<span class="st">&quot;alice&quot;</span><span class="op">,</span> items)<span class="op">;</span></span>
 <span id="cb5-9"><a href="#cb5-9" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> charge <span class="op">=</span> <span class="cf">await</span> payments<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;charge&quot;</span>)<span class="op">.</span><span class="at">expect</span><span class="op">.</span><span class="fu">intercept</span>({ within<span class="op">:</span> <span class="fu">seconds</span>(<span class="dv">1</span>) })<span class="op">;</span></span>
-<span id="cb5-11"><a href="#cb5-11" aria-hidden="true" tabindex="-1"></a>    <span class="fu">expect</span>(charge<span class="op">.</span><span class="at">args</span>)<span class="op">.</span><span class="fu">toEqual</span>([<span class="st">&quot;alice&quot;</span><span class="op">,</span> <span class="dv">8000</span>])<span class="op">;</span></span>
-<span id="cb5-12"><a href="#cb5-12" aria-hidden="true" tabindex="-1"></a>    charge<span class="op">.</span><span class="fu">answer</span>({ success<span class="op">:</span> <span class="kw">true</span><span class="op">,</span> transactionId<span class="op">:</span> <span class="st">&quot;txn-1&quot;</span> })<span class="op">;</span></span>
-<span id="cb5-13"><a href="#cb5-13" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb5-14"><a href="#cb5-14" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> <span class="fu">expect</span>(orderPromise)<span class="op">.</span><span class="at">resolves</span><span class="op">.</span><span class="fu">toMatchObject</span>({ status<span class="op">:</span> <span class="st">&quot;confirmed&quot;</span> })<span class="op">;</span></span>
-<span id="cb5-15"><a href="#cb5-15" aria-hidden="true" tabindex="-1"></a>})<span class="op">;</span></span></code></pre></div>
+<span id="cb5-10"><a href="#cb5-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> charge <span class="op">=</span> <span class="cf">await</span> payments</span>
+<span id="cb5-11"><a href="#cb5-11" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;charge&quot;</span>)</span>
+<span id="cb5-12"><a href="#cb5-12" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span><span class="at">expect</span><span class="op">.</span><span class="fu">intercept</span>({ within<span class="op">:</span> <span class="fu">seconds</span>(<span class="dv">1</span>) })<span class="op">;</span></span>
+<span id="cb5-13"><a href="#cb5-13" aria-hidden="true" tabindex="-1"></a>    <span class="fu">expect</span>(charge<span class="op">.</span><span class="at">args</span>)<span class="op">.</span><span class="fu">toEqual</span>([<span class="st">&quot;alice&quot;</span><span class="op">,</span> <span class="dv">8000</span>])<span class="op">;</span></span>
+<span id="cb5-14"><a href="#cb5-14" aria-hidden="true" tabindex="-1"></a>    charge<span class="op">.</span><span class="fu">answer</span>({ success<span class="op">:</span> <span class="kw">true</span><span class="op">,</span> transactionId<span class="op">:</span> <span class="st">&quot;txn-1&quot;</span> })<span class="op">;</span></span>
+<span id="cb5-15"><a href="#cb5-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb5-16"><a href="#cb5-16" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> <span class="fu">expect</span>(orderPromise)<span class="op">.</span><span class="at">resolves</span><span class="op">.</span><span class="fu">toMatchObject</span>({ status<span class="op">:</span> <span class="st">&quot;confirmed&quot;</span> })<span class="op">;</span></span>
+<span id="cb5-17"><a href="#cb5-17" aria-hidden="true" tabindex="-1"></a>})<span class="op">;</span></span></code></pre></div>
 <h3 id="controlling-time-timeouts-and-failures">Controlling time,
 timeouts and failures</h3>
 <p>This is where probes really shine. A programmable mock that has no
 rule for a call simply parks it: the call stays pending until someone
 settles it, or until the component gives up. Combine that with a fake
-clock, and testing a timeout takes no time at all. With Vitest,
-<code>createTestRig({ fakeClock: true })</code> turns on
-<code>vi.useFakeTimers()</code>, and test-kit’s
-<code>viFakeClock()</code> drives them through the global
-<code>vi</code>, so the Vitest config needs
-<code>globals: true</code>:</p>
+clock (<code>createTestRig({ fakeClock: true })</code>), and testing a
+timeout takes no time at all:</p>
 <div class="sourceCode" id="cb6"><pre
 class="sourceCode typescript"><code class="sourceCode typescript"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="fu">it</span>(<span class="st">&quot;times out when the payment gateway never responds&quot;</span><span class="op">,</span> <span class="kw">async</span> () <span class="kw">=&gt;</span> {</span>
-<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> { rig<span class="op">,</span> service<span class="op">,</span> users<span class="op">,</span> inventory<span class="op">,</span> payments } <span class="op">=</span> <span class="fu">createTestRig</span>({ fakeClock<span class="op">:</span> <span class="kw">true</span> })<span class="op">;</span></span>
-<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>    users<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;getUser&quot;</span>)<span class="op">.</span><span class="fu">always</span>()<span class="op">.</span><span class="fu">answer</span>(testUser)<span class="op">;</span></span>
-<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a>    inventory<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;reserveStock&quot;</span>)<span class="op">.</span><span class="fu">always</span>()<span class="op">.</span><span class="fu">answer</span>(<span class="kw">true</span>)<span class="op">;</span></span>
-<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a>    <span class="co">// No rule for payments.on(&quot;charge&quot;): the call stays parked.</span></span>
-<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> orderPromise <span class="op">=</span> service<span class="op">.</span><span class="fu">createOrderWithTimeout</span>(<span class="st">&quot;alice&quot;</span><span class="op">,</span> items<span class="op">,</span> <span class="dv">5_000</span>)<span class="op">;</span></span>
-<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Attach the assertion before advancing, so the rejection is never left unhandled.</span></span>
-<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> rejects <span class="op">=</span> <span class="fu">expect</span>(orderPromise)<span class="op">.</span><span class="at">rejects</span><span class="op">.</span><span class="fu">toThrow</span>(<span class="st">&quot;payment timed out&quot;</span>)<span class="op">;</span></span>
-<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Wait until the charge is in flight, and leave it hanging.</span></span>
-<span id="cb6-13"><a href="#cb6-13" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> payments<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;charge&quot;</span>)<span class="op">.</span><span class="at">expect</span><span class="op">.</span><span class="fu">intercept</span>()<span class="op">;</span></span>
-<span id="cb6-14"><a href="#cb6-14" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> rig<span class="op">.</span><span class="at">clock</span><span class="op">.</span><span class="fu">advance</span>(<span class="fu">seconds</span>(<span class="dv">5</span>))<span class="op">;</span></span>
-<span id="cb6-15"><a href="#cb6-15" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-16"><a href="#cb6-16" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> rejects<span class="op">;</span></span>
-<span id="cb6-17"><a href="#cb6-17" aria-hidden="true" tabindex="-1"></a>})<span class="op">;</span></span></code></pre></div>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> { rig<span class="op">,</span> service<span class="op">,</span> users<span class="op">,</span> inventory<span class="op">,</span> payments } <span class="op">=</span> <span class="fu">createTestRig</span>({</span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a>        fakeClock<span class="op">:</span> <span class="kw">true</span><span class="op">,</span></span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a>    })<span class="op">;</span></span>
+<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a>    users<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;getUser&quot;</span>)<span class="op">.</span><span class="fu">always</span>()<span class="op">.</span><span class="fu">answer</span>(testUser)<span class="op">;</span></span>
+<span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a>    inventory<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;reserveStock&quot;</span>)<span class="op">.</span><span class="fu">always</span>()<span class="op">.</span><span class="fu">answer</span>(<span class="kw">true</span>)<span class="op">;</span></span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a>    <span class="co">// No rule for payments.on(&quot;charge&quot;): the call stays parked.</span></span>
+<span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> orderPromise <span class="op">=</span> service<span class="op">.</span><span class="fu">createOrderWithTimeout</span>(<span class="st">&quot;alice&quot;</span><span class="op">,</span> items<span class="op">,</span> <span class="dv">5_000</span>)<span class="op">;</span></span>
+<span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Attach assertion before advancing so rejection isn&#39;t left unhandled.</span></span>
+<span id="cb6-12"><a href="#cb6-12" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> rejects <span class="op">=</span> <span class="fu">expect</span>(orderPromise)<span class="op">.</span><span class="at">rejects</span><span class="op">.</span><span class="fu">toThrow</span>(<span class="st">&quot;payment timed out&quot;</span>)<span class="op">;</span></span>
+<span id="cb6-13"><a href="#cb6-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-14"><a href="#cb6-14" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Wait until the charge is in flight, and leave it hanging.</span></span>
+<span id="cb6-15"><a href="#cb6-15" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> payments<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;charge&quot;</span>)<span class="op">.</span><span class="at">expect</span><span class="op">.</span><span class="fu">intercept</span>()<span class="op">;</span></span>
+<span id="cb6-16"><a href="#cb6-16" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> rig<span class="op">.</span><span class="at">clock</span><span class="op">.</span><span class="fu">advance</span>(<span class="fu">seconds</span>(<span class="dv">5</span>))<span class="op">;</span></span>
+<span id="cb6-17"><a href="#cb6-17" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb6-18"><a href="#cb6-18" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> rejects<span class="op">;</span></span>
+<span id="cb6-19"><a href="#cb6-19" aria-hidden="true" tabindex="-1"></a>})<span class="op">;</span></span></code></pre></div>
 <p>No waiting 5 real seconds, and no flakiness. We wait until the charge
 is in flight, jump the clock forward, and check that the component timed
 out.</p>
@@ -437,7 +472,7 @@ out.</p>
 and we check that the component releases the stock it reserved and
 doesn’t announce an order that never happened:</p>
 <div class="sourceCode" id="cb7"><pre
-class="sourceCode typescript"><code class="sourceCode typescript"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="fu">it</span>(<span class="st">&quot;releases reserved stock and publishes nothing when payment is declined&quot;</span><span class="op">,</span> <span class="kw">async</span> () <span class="kw">=&gt;</span> {</span>
+class="sourceCode typescript"><code class="sourceCode typescript"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="fu">it</span>(<span class="st">&quot;releases stock and publishes nothing on declined payment&quot;</span><span class="op">,</span> <span class="kw">async</span> () <span class="kw">=&gt;</span> {</span>
 <span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> { service<span class="op">,</span> users<span class="op">,</span> inventory<span class="op">,</span> payments<span class="op">,</span> events } <span class="op">=</span> <span class="fu">createTestRig</span>()<span class="op">;</span></span>
 <span id="cb7-3"><a href="#cb7-3" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb7-4"><a href="#cb7-4" aria-hidden="true" tabindex="-1"></a>    users<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;getUser&quot;</span>)<span class="op">.</span><span class="fu">always</span>()<span class="op">.</span><span class="fu">answer</span>(testUser)<span class="op">;</span></span>
@@ -445,17 +480,22 @@ class="sourceCode typescript"><code class="sourceCode typescript"><span id="cb7-
 <span id="cb7-6"><a href="#cb7-6" aria-hidden="true" tabindex="-1"></a>    inventory<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;releaseStock&quot;</span>)<span class="op">.</span><span class="fu">always</span>()<span class="op">.</span><span class="fu">answer</span>(<span class="kw">undefined</span>)<span class="op">;</span></span>
 <span id="cb7-7"><a href="#cb7-7" aria-hidden="true" tabindex="-1"></a>    payments<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;charge&quot;</span>)<span class="op">.</span><span class="fu">once</span>()<span class="op">.</span><span class="fu">answer</span>({ success<span class="op">:</span> <span class="kw">false</span><span class="op">,</span> error<span class="op">:</span> <span class="st">&quot;declined&quot;</span> })<span class="op">;</span></span>
 <span id="cb7-8"><a href="#cb7-8" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-9"><a href="#cb7-9" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> <span class="fu">expect</span>(service<span class="op">.</span><span class="fu">createOrder</span>(<span class="st">&quot;alice&quot;</span><span class="op">,</span> items))<span class="op">.</span><span class="at">rejects</span><span class="op">.</span><span class="fu">toThrow</span>(<span class="st">&quot;declined&quot;</span>)<span class="op">;</span></span>
-<span id="cb7-10"><a href="#cb7-10" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb7-11"><a href="#cb7-11" aria-hidden="true" tabindex="-1"></a>    inventory<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;releaseStock&quot;</span>)<span class="op">.</span><span class="at">expect</span><span class="op">.</span><span class="fu">calledTimes</span>(<span class="dv">2</span>)<span class="op">;</span></span>
-<span id="cb7-12"><a href="#cb7-12" aria-hidden="true" tabindex="-1"></a>    events<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;publish&quot;</span>)<span class="op">.</span><span class="at">expect</span><span class="op">.</span><span class="fu">neverCalled</span>()<span class="op">;</span></span>
-<span id="cb7-13"><a href="#cb7-13" aria-hidden="true" tabindex="-1"></a>})<span class="op">;</span></span></code></pre></div>
+<span id="cb7-9"><a href="#cb7-9" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> <span class="fu">expect</span>(</span>
+<span id="cb7-10"><a href="#cb7-10" aria-hidden="true" tabindex="-1"></a>        service<span class="op">.</span><span class="fu">createOrder</span>(<span class="st">&quot;alice&quot;</span><span class="op">,</span> items)<span class="op">,</span></span>
+<span id="cb7-11"><a href="#cb7-11" aria-hidden="true" tabindex="-1"></a>    )<span class="op">.</span><span class="at">rejects</span><span class="op">.</span><span class="fu">toThrow</span>(<span class="st">&quot;declined&quot;</span>)<span class="op">;</span></span>
+<span id="cb7-12"><a href="#cb7-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb7-13"><a href="#cb7-13" aria-hidden="true" tabindex="-1"></a>    inventory<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;releaseStock&quot;</span>)<span class="op">.</span><span class="at">expect</span><span class="op">.</span><span class="fu">calledTimes</span>(<span class="dv">2</span>)<span class="op">;</span></span>
+<span id="cb7-14"><a href="#cb7-14" aria-hidden="true" tabindex="-1"></a>    events<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;publish&quot;</span>)<span class="op">.</span><span class="at">expect</span><span class="op">.</span><span class="fu">neverCalled</span>()<span class="op">;</span></span>
+<span id="cb7-15"><a href="#cb7-15" aria-hidden="true" tabindex="-1"></a>})<span class="op">;</span></span></code></pre></div>
 <p>A declined payment is still an answer, though. When a dependency
-fails outright, reject the call instead. With the same setup, the error
-comes out of the component just as if the real client had thrown it:</p>
+fails outright, reject the call instead. In that same test, swap the
+payment rule for a rejection and the error comes out of the component
+just as if the real client had thrown it:</p>
 <div class="sourceCode" id="cb8"><pre
 class="sourceCode typescript"><code class="sourceCode typescript"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a>payments<span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;charge&quot;</span>)<span class="op">.</span><span class="fu">once</span>()<span class="op">.</span><span class="fu">reject</span>(<span class="kw">new</span> <span class="bu">Error</span>(<span class="st">&quot;gateway unavailable&quot;</span>))<span class="op">;</span></span>
-<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="cf">await</span> <span class="fu">expect</span>(service<span class="op">.</span><span class="fu">createOrder</span>(<span class="st">&quot;alice&quot;</span><span class="op">,</span> items))<span class="op">.</span><span class="at">rejects</span><span class="op">.</span><span class="fu">toThrow</span>(<span class="st">&quot;gateway unavailable&quot;</span>)<span class="op">;</span></span></code></pre></div>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="cf">await</span> <span class="fu">expect</span>(</span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a>    service<span class="op">.</span><span class="fu">createOrder</span>(<span class="st">&quot;alice&quot;</span><span class="op">,</span> items)<span class="op">,</span></span>
+<span id="cb8-4"><a href="#cb8-4" aria-hidden="true" tabindex="-1"></a>)<span class="op">.</span><span class="at">rejects</span><span class="op">.</span><span class="fu">toThrow</span>(<span class="st">&quot;gateway unavailable&quot;</span>)<span class="op">;</span></span></code></pre></div>
 <p>These are the kinds of scenarios that are painful to set up with
 external fakes, and too narrow for unit tests to say much about. With
 probes, they’re just a few lines.</p>
@@ -468,7 +508,7 @@ backoff implemented within the component we’re testing, the wait between
 attempts doubles: 100ms, then 200ms. The order id goes to the gateway as
 an idempotency key (a third argument to <code>charge</code>), so a retry
 can’t charge twice. And if marking the order as paid hits a deadlock,
-the <code>UPDATE</code> is retried too.</p>
+the <code>UPDATE</code> is retried after a 100ms backoff too.</p>
 <p>For the database, test-kit ships probed adapters for the popular
 Postgres query builders and ORMs, backed by <a
 href="https://pglite.dev">PGlite</a> (real Postgres compiled to WASM,
@@ -484,63 +524,99 @@ class="sourceCode typescript"><code class="sourceCode typescript"><span id="cb9-
 <span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> { sql<span class="op">,</span> <span class="kw">type</span> Kysely } <span class="im">from</span> <span class="st">&quot;kysely&quot;</span><span class="op">;</span></span>
 <span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a><span class="kw">interface</span> Database {</span>
-<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a>    orders<span class="op">:</span> { id<span class="op">:</span> <span class="dt">string</span><span class="op">;</span> user_id<span class="op">:</span> <span class="dt">string</span><span class="op">;</span> total<span class="op">:</span> <span class="dt">number</span><span class="op">;</span> status<span class="op">:</span> <span class="dt">string</span><span class="op">;</span> transaction_id<span class="op">:</span> <span class="dt">string</span> <span class="op">|</span> <span class="dt">null</span> }<span class="op">;</span></span>
-<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a>}</span>
-<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> bootstrap <span class="op">=</span> <span class="kw">async</span> (k<span class="op">:</span> Kysely<span class="op">&lt;</span>Database<span class="op">&gt;</span>) <span class="kw">=&gt;</span> {</span>
-<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> <span class="fu">sql</span><span class="vs">`CREATE TABLE orders (</span></span>
-<span id="cb9-11"><a href="#cb9-11" aria-hidden="true" tabindex="-1"></a><span class="vs">        id TEXT PRIMARY KEY,</span></span>
-<span id="cb9-12"><a href="#cb9-12" aria-hidden="true" tabindex="-1"></a><span class="vs">        user_id TEXT NOT NULL,</span></span>
-<span id="cb9-13"><a href="#cb9-13" aria-hidden="true" tabindex="-1"></a><span class="vs">        total INTEGER NOT NULL,</span></span>
-<span id="cb9-14"><a href="#cb9-14" aria-hidden="true" tabindex="-1"></a><span class="vs">        status TEXT NOT NULL,</span></span>
-<span id="cb9-15"><a href="#cb9-15" aria-hidden="true" tabindex="-1"></a><span class="vs">        transaction_id TEXT</span></span>
-<span id="cb9-16"><a href="#cb9-16" aria-hidden="true" tabindex="-1"></a><span class="vs">      )`</span><span class="op">.</span><span class="fu">execute</span>(k)<span class="op">;</span></span>
-<span id="cb9-17"><a href="#cb9-17" aria-hidden="true" tabindex="-1"></a>}<span class="op">;</span></span>
-<span id="cb9-18"><a href="#cb9-18" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-19"><a href="#cb9-19" aria-hidden="true" tabindex="-1"></a><span class="fu">it</span>(<span class="st">&quot;gets through a flaky gateway and a deadlocked database, on a single awaited promise&quot;</span><span class="op">,</span> <span class="kw">async</span> () <span class="kw">=&gt;</span> {</span>
-<span id="cb9-20"><a href="#cb9-20" aria-hidden="true" tabindex="-1"></a>    vi<span class="op">.</span><span class="fu">useFakeTimers</span>()<span class="op">;</span></span>
-<span id="cb9-21"><a href="#cb9-21" aria-hidden="true" tabindex="-1"></a>    rig <span class="op">=</span> <span class="fu">createRig</span>({ clock<span class="op">:</span> <span class="fu">viFakeClock</span>() })<span class="op">;</span></span>
-<span id="cb9-22"><a href="#cb9-22" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> db <span class="op">=</span> <span class="cf">await</span> rig<span class="op">.</span><span class="fu">attach</span>(<span class="fu">createProbedKyselyAdapter</span><span class="op">&lt;</span>Database<span class="op">&gt;</span>({ harness<span class="op">:</span> rig<span class="op">,</span> bootstrap }))<span class="op">;</span></span>
-<span id="cb9-23"><a href="#cb9-23" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> gateway <span class="op">=</span> rig<span class="op">.</span><span class="fu">attach</span>(<span class="fu">createProbedMock</span><span class="op">&lt;</span>IPaymentGateway<span class="op">&gt;</span>({ harness<span class="op">:</span> rig<span class="op">,</span> methods<span class="op">:</span> [<span class="st">&quot;charge&quot;</span>] }))<span class="op">;</span></span>
-<span id="cb9-24"><a href="#cb9-24" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> db<span class="op">.</span><span class="fu">seed</span>(<span class="st">&quot;orders&quot;</span><span class="op">,</span> [{ id<span class="op">:</span> <span class="st">&quot;order-1&quot;</span><span class="op">,</span> user_id<span class="op">:</span> <span class="st">&quot;alice&quot;</span><span class="op">,</span> total<span class="op">:</span> <span class="dv">8000</span><span class="op">,</span> status<span class="op">:</span> <span class="st">&quot;pending&quot;</span> }])<span class="op">;</span></span>
-<span id="cb9-25"><a href="#cb9-25" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> service <span class="op">=</span> <span class="kw">new</span> <span class="fu">CheckoutService</span>({ db<span class="op">:</span> db<span class="op">.</span><span class="at">adapter</span><span class="op">,</span> payments<span class="op">:</span> gateway<span class="op">.</span><span class="at">adapter</span> })<span class="op">;</span></span>
-<span id="cb9-26"><a href="#cb9-26" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> charge <span class="op">=</span> gateway<span class="op">.</span><span class="at">probe</span><span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;charge&quot;</span>)<span class="op">;</span></span>
-<span id="cb9-27"><a href="#cb9-27" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-28"><a href="#cb9-28" aria-hidden="true" tabindex="-1"></a>    <span class="co">// One promise, started up front, awaited at the very end.</span></span>
-<span id="cb9-29"><a href="#cb9-29" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> receiptPromise <span class="op">=</span> service<span class="op">.</span><span class="fu">checkout</span>(<span class="st">&quot;order-1&quot;</span>)<span class="op">;</span></span>
-<span id="cb9-30"><a href="#cb9-30" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-31"><a href="#cb9-31" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Attempt 1: the connection drops.</span></span>
-<span id="cb9-32"><a href="#cb9-32" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> attempt1 <span class="op">=</span> <span class="cf">await</span> charge<span class="op">.</span><span class="at">expect</span><span class="op">.</span><span class="fu">intercept</span>()<span class="op">;</span></span>
-<span id="cb9-33"><a href="#cb9-33" aria-hidden="true" tabindex="-1"></a>    attempt1<span class="op">.</span><span class="fu">reject</span>(<span class="kw">new</span> <span class="bu">Error</span>(<span class="st">&quot;ECONNRESET&quot;</span>))<span class="op">;</span></span>
-<span id="cb9-34"><a href="#cb9-34" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> rig<span class="op">.</span><span class="at">clock</span><span class="op">.</span><span class="fu">advance</span>(<span class="fu">milliseconds</span>(<span class="dv">100</span>))<span class="op">;</span> <span class="co">// backoff #1</span></span>
-<span id="cb9-35"><a href="#cb9-35" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-36"><a href="#cb9-36" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Attempt 2: the gateway hangs, until the 2s per-attempt timeout gives up on it.</span></span>
-<span id="cb9-37"><a href="#cb9-37" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> attempt2 <span class="op">=</span> <span class="cf">await</span> charge<span class="op">.</span><span class="at">expect</span><span class="op">.</span><span class="fu">intercept</span>()<span class="op">;</span></span>
-<span id="cb9-38"><a href="#cb9-38" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> rig<span class="op">.</span><span class="at">clock</span><span class="op">.</span><span class="fu">advance</span>(<span class="fu">seconds</span>(<span class="dv">2</span>))<span class="op">;</span></span>
-<span id="cb9-39"><a href="#cb9-39" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Backoff #2 doubles to 200ms: a millisecond early, there&#39;s still no retry.</span></span>
-<span id="cb9-40"><a href="#cb9-40" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> rig<span class="op">.</span><span class="at">clock</span><span class="op">.</span><span class="fu">advance</span>(<span class="fu">milliseconds</span>(<span class="dv">199</span>))<span class="op">;</span></span>
-<span id="cb9-41"><a href="#cb9-41" aria-hidden="true" tabindex="-1"></a>    charge<span class="op">.</span><span class="at">expect</span><span class="op">.</span><span class="fu">calledTimes</span>(<span class="dv">2</span>)<span class="op">;</span></span>
-<span id="cb9-42"><a href="#cb9-42" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> rig<span class="op">.</span><span class="at">clock</span><span class="op">.</span><span class="fu">advance</span>(<span class="fu">milliseconds</span>(<span class="dv">1</span>))<span class="op">;</span></span>
-<span id="cb9-43"><a href="#cb9-43" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-44"><a href="#cb9-44" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Attempt 3 is in flight, when the abandoned attempt 2 finally fails, late.</span></span>
-<span id="cb9-45"><a href="#cb9-45" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> attempt3 <span class="op">=</span> <span class="cf">await</span> charge<span class="op">.</span><span class="at">expect</span><span class="op">.</span><span class="fu">intercept</span>()<span class="op">;</span></span>
-<span id="cb9-46"><a href="#cb9-46" aria-hidden="true" tabindex="-1"></a>    attempt2<span class="op">.</span><span class="fu">reject</span>(<span class="kw">new</span> <span class="bu">Error</span>(<span class="st">&quot;socket hang up&quot;</span>))<span class="op">;</span></span>
-<span id="cb9-47"><a href="#cb9-47" aria-hidden="true" tabindex="-1"></a>    attempt3<span class="op">.</span><span class="fu">answer</span>({ success<span class="op">:</span> <span class="kw">true</span><span class="op">,</span> transactionId<span class="op">:</span> <span class="st">&quot;txn-3&quot;</span> })<span class="op">;</span></span>
-<span id="cb9-48"><a href="#cb9-48" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-49"><a href="#cb9-49" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Marking the order as paid deadlocks once. The retry runs for real, on Postgres.</span></span>
-<span id="cb9-50"><a href="#cb9-50" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> update <span class="op">=</span> db<span class="op">.</span><span class="at">probe</span><span class="op">.</span><span class="fu">sql</span>(<span class="ss">/</span><span class="sc">^</span><span class="ss">update/i</span>)<span class="op">;</span></span>
-<span id="cb9-51"><a href="#cb9-51" aria-hidden="true" tabindex="-1"></a>    (<span class="cf">await</span> update<span class="op">.</span><span class="at">expect</span><span class="op">.</span><span class="fu">intercept</span>())<span class="op">.</span><span class="fu">reject</span>(<span class="bu">Object</span><span class="op">.</span><span class="fu">assign</span>(<span class="kw">new</span> <span class="bu">Error</span>(<span class="st">&quot;deadlock detected&quot;</span>)<span class="op">,</span> { code<span class="op">:</span> <span class="st">&quot;40P01&quot;</span> }))<span class="op">;</span></span>
-<span id="cb9-52"><a href="#cb9-52" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> retried <span class="op">=</span> update<span class="op">.</span><span class="at">expect</span><span class="op">.</span><span class="fu">intercept</span>()<span class="op">;</span> <span class="co">// ask before the backoff elapses</span></span>
-<span id="cb9-53"><a href="#cb9-53" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> rig<span class="op">.</span><span class="at">clock</span><span class="op">.</span><span class="fu">advance</span>(<span class="fu">milliseconds</span>(<span class="dv">100</span>))<span class="op">;</span></span>
-<span id="cb9-54"><a href="#cb9-54" aria-hidden="true" tabindex="-1"></a>    (<span class="cf">await</span> retried)<span class="op">.</span><span class="fu">forward</span>()<span class="op">;</span></span>
-<span id="cb9-55"><a href="#cb9-55" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-56"><a href="#cb9-56" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> <span class="fu">expect</span>(receiptPromise)<span class="op">.</span><span class="at">resolves</span><span class="op">.</span><span class="fu">toEqual</span>({ orderId<span class="op">:</span> <span class="st">&quot;order-1&quot;</span><span class="op">,</span> transactionId<span class="op">:</span> <span class="st">&quot;txn-3&quot;</span> })<span class="op">;</span></span>
-<span id="cb9-57"><a href="#cb9-57" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-58"><a href="#cb9-58" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Same idempotency key on every attempt, and the row really changed.</span></span>
-<span id="cb9-59"><a href="#cb9-59" aria-hidden="true" tabindex="-1"></a>    <span class="fu">expect</span>(charge<span class="op">.</span><span class="at">calls</span><span class="op">.</span><span class="fu">map</span>((c) <span class="kw">=&gt;</span> c<span class="op">.</span><span class="at">args</span>[<span class="dv">2</span>]))<span class="op">.</span><span class="fu">toEqual</span>([<span class="st">&quot;order-1&quot;</span><span class="op">,</span> <span class="st">&quot;order-1&quot;</span><span class="op">,</span> <span class="st">&quot;order-1&quot;</span>])<span class="op">;</span></span>
-<span id="cb9-60"><a href="#cb9-60" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> row <span class="op">=</span> <span class="cf">await</span> db<span class="op">.</span><span class="at">adapter</span><span class="op">.</span><span class="fu">selectFrom</span>(<span class="st">&quot;orders&quot;</span>)<span class="op">.</span><span class="fu">selectAll</span>()<span class="op">.</span><span class="fu">executeTakeFirstOrThrow</span>()<span class="op">;</span></span>
-<span id="cb9-61"><a href="#cb9-61" aria-hidden="true" tabindex="-1"></a>    <span class="fu">expect</span>(row)<span class="op">.</span><span class="fu">toMatchObject</span>({ status<span class="op">:</span> <span class="st">&quot;paid&quot;</span><span class="op">,</span> transaction_id<span class="op">:</span> <span class="st">&quot;txn-3&quot;</span> })<span class="op">;</span></span>
-<span id="cb9-62"><a href="#cb9-62" aria-hidden="true" tabindex="-1"></a>})<span class="op">;</span></span></code></pre></div>
+<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a>    orders<span class="op">:</span> {</span>
+<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a>        id<span class="op">:</span> <span class="dt">string</span><span class="op">;</span></span>
+<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a>        user_id<span class="op">:</span> <span class="dt">string</span><span class="op">;</span></span>
+<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a>        total<span class="op">:</span> <span class="dt">number</span><span class="op">;</span></span>
+<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a>        status<span class="op">:</span> <span class="dt">string</span><span class="op">;</span></span>
+<span id="cb9-11"><a href="#cb9-11" aria-hidden="true" tabindex="-1"></a>        transaction_id<span class="op">:</span> <span class="dt">string</span> <span class="op">|</span> <span class="dt">null</span><span class="op">;</span></span>
+<span id="cb9-12"><a href="#cb9-12" aria-hidden="true" tabindex="-1"></a>    }<span class="op">;</span></span>
+<span id="cb9-13"><a href="#cb9-13" aria-hidden="true" tabindex="-1"></a>}</span>
+<span id="cb9-14"><a href="#cb9-14" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-15"><a href="#cb9-15" aria-hidden="true" tabindex="-1"></a><span class="kw">const</span> bootstrap <span class="op">=</span> <span class="kw">async</span> (k<span class="op">:</span> Kysely<span class="op">&lt;</span>Database<span class="op">&gt;</span>) <span class="kw">=&gt;</span> {</span>
+<span id="cb9-16"><a href="#cb9-16" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> <span class="fu">sql</span><span class="vs">`CREATE TABLE orders (</span></span>
+<span id="cb9-17"><a href="#cb9-17" aria-hidden="true" tabindex="-1"></a><span class="vs">        id TEXT PRIMARY KEY,</span></span>
+<span id="cb9-18"><a href="#cb9-18" aria-hidden="true" tabindex="-1"></a><span class="vs">        user_id TEXT NOT NULL,</span></span>
+<span id="cb9-19"><a href="#cb9-19" aria-hidden="true" tabindex="-1"></a><span class="vs">        total INTEGER NOT NULL,</span></span>
+<span id="cb9-20"><a href="#cb9-20" aria-hidden="true" tabindex="-1"></a><span class="vs">        status TEXT NOT NULL,</span></span>
+<span id="cb9-21"><a href="#cb9-21" aria-hidden="true" tabindex="-1"></a><span class="vs">        transaction_id TEXT</span></span>
+<span id="cb9-22"><a href="#cb9-22" aria-hidden="true" tabindex="-1"></a><span class="vs">      )`</span><span class="op">.</span><span class="fu">execute</span>(k)<span class="op">;</span></span>
+<span id="cb9-23"><a href="#cb9-23" aria-hidden="true" tabindex="-1"></a>}<span class="op">;</span></span>
+<span id="cb9-24"><a href="#cb9-24" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-25"><a href="#cb9-25" aria-hidden="true" tabindex="-1"></a><span class="fu">it</span>(<span class="st">&quot;handles a flaky gateway and deadlocked DB in one promise&quot;</span><span class="op">,</span> <span class="kw">async</span> () <span class="kw">=&gt;</span> {</span>
+<span id="cb9-26"><a href="#cb9-26" aria-hidden="true" tabindex="-1"></a>    vi<span class="op">.</span><span class="fu">useFakeTimers</span>()<span class="op">;</span></span>
+<span id="cb9-27"><a href="#cb9-27" aria-hidden="true" tabindex="-1"></a>    rig <span class="op">=</span> <span class="fu">createRig</span>({ clock<span class="op">:</span> <span class="fu">viFakeClock</span>() })<span class="op">;</span></span>
+<span id="cb9-28"><a href="#cb9-28" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> db <span class="op">=</span> <span class="cf">await</span> rig<span class="op">.</span><span class="fu">attach</span>(</span>
+<span id="cb9-29"><a href="#cb9-29" aria-hidden="true" tabindex="-1"></a>        <span class="fu">createProbedKyselyAdapter</span><span class="op">&lt;</span>Database<span class="op">&gt;</span>({ harness<span class="op">:</span> rig<span class="op">,</span> bootstrap })<span class="op">,</span></span>
+<span id="cb9-30"><a href="#cb9-30" aria-hidden="true" tabindex="-1"></a>    )<span class="op">;</span></span>
+<span id="cb9-31"><a href="#cb9-31" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> gateway <span class="op">=</span> rig<span class="op">.</span><span class="fu">attach</span>(</span>
+<span id="cb9-32"><a href="#cb9-32" aria-hidden="true" tabindex="-1"></a>        <span class="fu">createProbedMock</span><span class="op">&lt;</span>IPaymentGateway<span class="op">&gt;</span>({</span>
+<span id="cb9-33"><a href="#cb9-33" aria-hidden="true" tabindex="-1"></a>            harness<span class="op">:</span> rig<span class="op">,</span></span>
+<span id="cb9-34"><a href="#cb9-34" aria-hidden="true" tabindex="-1"></a>            methods<span class="op">:</span> [<span class="st">&quot;charge&quot;</span>]<span class="op">,</span></span>
+<span id="cb9-35"><a href="#cb9-35" aria-hidden="true" tabindex="-1"></a>        })<span class="op">,</span></span>
+<span id="cb9-36"><a href="#cb9-36" aria-hidden="true" tabindex="-1"></a>    )<span class="op">;</span></span>
+<span id="cb9-37"><a href="#cb9-37" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> db<span class="op">.</span><span class="fu">seed</span>(<span class="st">&quot;orders&quot;</span><span class="op">,</span> [</span>
+<span id="cb9-38"><a href="#cb9-38" aria-hidden="true" tabindex="-1"></a>        {</span>
+<span id="cb9-39"><a href="#cb9-39" aria-hidden="true" tabindex="-1"></a>            id<span class="op">:</span> <span class="st">&quot;order-1&quot;</span><span class="op">,</span></span>
+<span id="cb9-40"><a href="#cb9-40" aria-hidden="true" tabindex="-1"></a>            user_id<span class="op">:</span> <span class="st">&quot;alice&quot;</span><span class="op">,</span></span>
+<span id="cb9-41"><a href="#cb9-41" aria-hidden="true" tabindex="-1"></a>            total<span class="op">:</span> <span class="dv">8000</span><span class="op">,</span></span>
+<span id="cb9-42"><a href="#cb9-42" aria-hidden="true" tabindex="-1"></a>            status<span class="op">:</span> <span class="st">&quot;pending&quot;</span><span class="op">,</span></span>
+<span id="cb9-43"><a href="#cb9-43" aria-hidden="true" tabindex="-1"></a>        }<span class="op">,</span></span>
+<span id="cb9-44"><a href="#cb9-44" aria-hidden="true" tabindex="-1"></a>    ])<span class="op">;</span></span>
+<span id="cb9-45"><a href="#cb9-45" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> service <span class="op">=</span> <span class="kw">new</span> <span class="fu">CheckoutService</span>({</span>
+<span id="cb9-46"><a href="#cb9-46" aria-hidden="true" tabindex="-1"></a>        db<span class="op">:</span> db<span class="op">.</span><span class="at">adapter</span><span class="op">,</span></span>
+<span id="cb9-47"><a href="#cb9-47" aria-hidden="true" tabindex="-1"></a>        payments<span class="op">:</span> gateway<span class="op">.</span><span class="at">adapter</span><span class="op">,</span></span>
+<span id="cb9-48"><a href="#cb9-48" aria-hidden="true" tabindex="-1"></a>    })<span class="op">;</span></span>
+<span id="cb9-49"><a href="#cb9-49" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> charge <span class="op">=</span> gateway<span class="op">.</span><span class="at">probe</span><span class="op">.</span><span class="fu">on</span>(<span class="st">&quot;charge&quot;</span>)<span class="op">;</span></span>
+<span id="cb9-50"><a href="#cb9-50" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-51"><a href="#cb9-51" aria-hidden="true" tabindex="-1"></a>    <span class="co">// One promise, started up front, awaited at the very end.</span></span>
+<span id="cb9-52"><a href="#cb9-52" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> receiptPromise <span class="op">=</span> service<span class="op">.</span><span class="fu">checkout</span>(<span class="st">&quot;order-1&quot;</span>)<span class="op">;</span></span>
+<span id="cb9-53"><a href="#cb9-53" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-54"><a href="#cb9-54" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Attempt 1: the connection drops.</span></span>
+<span id="cb9-55"><a href="#cb9-55" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> attempt1 <span class="op">=</span> <span class="cf">await</span> charge<span class="op">.</span><span class="at">expect</span><span class="op">.</span><span class="fu">intercept</span>()<span class="op">;</span></span>
+<span id="cb9-56"><a href="#cb9-56" aria-hidden="true" tabindex="-1"></a>    attempt1<span class="op">.</span><span class="fu">reject</span>(<span class="kw">new</span> <span class="bu">Error</span>(<span class="st">&quot;ECONNRESET&quot;</span>))<span class="op">;</span></span>
+<span id="cb9-57"><a href="#cb9-57" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> rig<span class="op">.</span><span class="at">clock</span><span class="op">.</span><span class="fu">advance</span>(<span class="fu">milliseconds</span>(<span class="dv">100</span>))<span class="op">;</span> <span class="co">// backoff #1</span></span>
+<span id="cb9-58"><a href="#cb9-58" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-59"><a href="#cb9-59" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Attempt 2: gateway hangs until the 2s per-attempt timeout gives up.</span></span>
+<span id="cb9-60"><a href="#cb9-60" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> attempt2 <span class="op">=</span> <span class="cf">await</span> charge<span class="op">.</span><span class="at">expect</span><span class="op">.</span><span class="fu">intercept</span>()<span class="op">;</span></span>
+<span id="cb9-61"><a href="#cb9-61" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> rig<span class="op">.</span><span class="at">clock</span><span class="op">.</span><span class="fu">advance</span>(<span class="fu">seconds</span>(<span class="dv">2</span>))<span class="op">;</span></span>
+<span id="cb9-62"><a href="#cb9-62" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Backoff #2 doubles to 200ms: 1ms early, still no retry.</span></span>
+<span id="cb9-63"><a href="#cb9-63" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> rig<span class="op">.</span><span class="at">clock</span><span class="op">.</span><span class="fu">advance</span>(<span class="fu">milliseconds</span>(<span class="dv">199</span>))<span class="op">;</span></span>
+<span id="cb9-64"><a href="#cb9-64" aria-hidden="true" tabindex="-1"></a>    charge<span class="op">.</span><span class="at">expect</span><span class="op">.</span><span class="fu">calledTimes</span>(<span class="dv">2</span>)<span class="op">;</span></span>
+<span id="cb9-65"><a href="#cb9-65" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> rig<span class="op">.</span><span class="at">clock</span><span class="op">.</span><span class="fu">advance</span>(<span class="fu">milliseconds</span>(<span class="dv">1</span>))<span class="op">;</span></span>
+<span id="cb9-66"><a href="#cb9-66" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-67"><a href="#cb9-67" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Attempt 3 is in flight when abandoned attempt 2 finally fails late.</span></span>
+<span id="cb9-68"><a href="#cb9-68" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> attempt3 <span class="op">=</span> <span class="cf">await</span> charge<span class="op">.</span><span class="at">expect</span><span class="op">.</span><span class="fu">intercept</span>()<span class="op">;</span></span>
+<span id="cb9-69"><a href="#cb9-69" aria-hidden="true" tabindex="-1"></a>    attempt2<span class="op">.</span><span class="fu">reject</span>(<span class="kw">new</span> <span class="bu">Error</span>(<span class="st">&quot;socket hang up&quot;</span>))<span class="op">;</span></span>
+<span id="cb9-70"><a href="#cb9-70" aria-hidden="true" tabindex="-1"></a>    attempt3<span class="op">.</span><span class="fu">answer</span>({ success<span class="op">:</span> <span class="kw">true</span><span class="op">,</span> transactionId<span class="op">:</span> <span class="st">&quot;txn-3&quot;</span> })<span class="op">;</span></span>
+<span id="cb9-71"><a href="#cb9-71" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-72"><a href="#cb9-72" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Marking the order paid deadlocks once; the retry runs for real.</span></span>
+<span id="cb9-73"><a href="#cb9-73" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> update <span class="op">=</span> db<span class="op">.</span><span class="at">probe</span><span class="op">.</span><span class="fu">sql</span>(<span class="ss">/</span><span class="sc">^</span><span class="ss">update/i</span>)<span class="op">;</span></span>
+<span id="cb9-74"><a href="#cb9-74" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> deadlock <span class="op">=</span> <span class="bu">Object</span><span class="op">.</span><span class="fu">assign</span>(<span class="kw">new</span> <span class="bu">Error</span>(<span class="st">&quot;deadlock detected&quot;</span>)<span class="op">,</span> {</span>
+<span id="cb9-75"><a href="#cb9-75" aria-hidden="true" tabindex="-1"></a>        code<span class="op">:</span> <span class="st">&quot;40P01&quot;</span><span class="op">,</span></span>
+<span id="cb9-76"><a href="#cb9-76" aria-hidden="true" tabindex="-1"></a>    })<span class="op">;</span></span>
+<span id="cb9-77"><a href="#cb9-77" aria-hidden="true" tabindex="-1"></a>    (<span class="cf">await</span> update<span class="op">.</span><span class="at">expect</span><span class="op">.</span><span class="fu">intercept</span>())<span class="op">.</span><span class="fu">reject</span>(deadlock)<span class="op">;</span></span>
+<span id="cb9-78"><a href="#cb9-78" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> retried <span class="op">=</span> update<span class="op">.</span><span class="at">expect</span><span class="op">.</span><span class="fu">intercept</span>()<span class="op">;</span> <span class="co">// ask before backoff elapses</span></span>
+<span id="cb9-79"><a href="#cb9-79" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> rig<span class="op">.</span><span class="at">clock</span><span class="op">.</span><span class="fu">advance</span>(<span class="fu">milliseconds</span>(<span class="dv">100</span>))<span class="op">;</span></span>
+<span id="cb9-80"><a href="#cb9-80" aria-hidden="true" tabindex="-1"></a>    (<span class="cf">await</span> retried)<span class="op">.</span><span class="fu">forward</span>()<span class="op">;</span></span>
+<span id="cb9-81"><a href="#cb9-81" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-82"><a href="#cb9-82" aria-hidden="true" tabindex="-1"></a>    <span class="cf">await</span> <span class="fu">expect</span>(receiptPromise)<span class="op">.</span><span class="at">resolves</span><span class="op">.</span><span class="fu">toEqual</span>({</span>
+<span id="cb9-83"><a href="#cb9-83" aria-hidden="true" tabindex="-1"></a>        orderId<span class="op">:</span> <span class="st">&quot;order-1&quot;</span><span class="op">,</span></span>
+<span id="cb9-84"><a href="#cb9-84" aria-hidden="true" tabindex="-1"></a>        transactionId<span class="op">:</span> <span class="st">&quot;txn-3&quot;</span><span class="op">,</span></span>
+<span id="cb9-85"><a href="#cb9-85" aria-hidden="true" tabindex="-1"></a>    })<span class="op">;</span></span>
+<span id="cb9-86"><a href="#cb9-86" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb9-87"><a href="#cb9-87" aria-hidden="true" tabindex="-1"></a>    <span class="co">// Same idempotency key on every attempt, and the row really changed.</span></span>
+<span id="cb9-88"><a href="#cb9-88" aria-hidden="true" tabindex="-1"></a>    <span class="fu">expect</span>(charge<span class="op">.</span><span class="at">calls</span><span class="op">.</span><span class="fu">map</span>((c) <span class="kw">=&gt;</span> c<span class="op">.</span><span class="at">args</span>[<span class="dv">2</span>]))<span class="op">.</span><span class="fu">toEqual</span>([</span>
+<span id="cb9-89"><a href="#cb9-89" aria-hidden="true" tabindex="-1"></a>        <span class="st">&quot;order-1&quot;</span><span class="op">,</span></span>
+<span id="cb9-90"><a href="#cb9-90" aria-hidden="true" tabindex="-1"></a>        <span class="st">&quot;order-1&quot;</span><span class="op">,</span></span>
+<span id="cb9-91"><a href="#cb9-91" aria-hidden="true" tabindex="-1"></a>        <span class="st">&quot;order-1&quot;</span><span class="op">,</span></span>
+<span id="cb9-92"><a href="#cb9-92" aria-hidden="true" tabindex="-1"></a>    ])<span class="op">;</span></span>
+<span id="cb9-93"><a href="#cb9-93" aria-hidden="true" tabindex="-1"></a>    <span class="kw">const</span> row <span class="op">=</span> <span class="cf">await</span> db<span class="op">.</span><span class="at">adapter</span></span>
+<span id="cb9-94"><a href="#cb9-94" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span><span class="fu">selectFrom</span>(<span class="st">&quot;orders&quot;</span>)</span>
+<span id="cb9-95"><a href="#cb9-95" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span><span class="fu">selectAll</span>()</span>
+<span id="cb9-96"><a href="#cb9-96" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span><span class="fu">executeTakeFirstOrThrow</span>()<span class="op">;</span></span>
+<span id="cb9-97"><a href="#cb9-97" aria-hidden="true" tabindex="-1"></a>    <span class="fu">expect</span>(row)<span class="op">.</span><span class="fu">toMatchObject</span>({ status<span class="op">:</span> <span class="st">&quot;paid&quot;</span><span class="op">,</span> transaction_id<span class="op">:</span> <span class="st">&quot;txn-3&quot;</span> })<span class="op">;</span></span>
+<span id="cb9-98"><a href="#cb9-98" aria-hidden="true" tabindex="-1"></a>})<span class="op">;</span></span></code></pre></div>
 <p>A few things to notice here:</p>
 <ul>
 <li><strong>The late failure.</strong> Attempt 2 fails only after the
@@ -550,7 +626,10 @@ that late error slip through uncaught, Vitest would fail the test with
 an unhandled rejection.</li>
 <li><strong>Timing to the millisecond.</strong> The fake clock doesn’t
 just make the test fast. It lets us check the backoff schedule exactly:
-at 199ms nothing happens, at 200ms the retry goes out.</li>
+at 199ms nothing happens, at 200ms the retry goes out. (Meanwhile,
+test-kit’s own waiter deadlines still run on real wall-clock time, so
+<code>expect.intercept()</code> won’t deadlock under
+<code>vi.useFakeTimers()</code>.)</li>
 <li><strong>Fake and real in the same test.</strong> The same database
 probe fails one query on purpose, then forwards the next one to
 Postgres. At the end, we read the row back and see that it really
@@ -603,7 +682,7 @@ next post, we’ll look at that harness. Stay tuned!</p>
 role="doc-endnotes">
 <hr />
 <ol>
-<li id="fn1"><p>Maybe, since when ChatGPT got good enough, blogging felt
+<li id="fn1"><p>Maybe, ever since ChatGPT got good enough, blogging felt
 so cheap - anyone can generate content. Anyone can write piles of slop.
 So why bother…? Or maybe, more likely, because I’m a lazy hopeless
 procrastinator 😅<a href="#fnref1" class="footnote-back"
