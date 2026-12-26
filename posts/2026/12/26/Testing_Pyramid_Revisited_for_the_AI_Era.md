@@ -24,7 +24,7 @@ But if we stick to the classic pyramid, we end up in one of two places:
 
 Writing thousands of lines of code in minutes, and then spending the rest of the day running the verification tests, kind of defeats the purpose…
 
-![The classic testing pyramid: a huge base of unit tests, a middle tier of integration tests, and a small top of e2e / system tests](https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/testing_pyramid_classic.png)
+![The classic testing pyramid: a huge base of unit tests, a middle tier of integration tests, and a small top of e2e / system tests](https://raw.githubusercontent.com/hochgi/blog/master/img/testing_pyramid_classic.png)
 
 This worked well when humans wrote the code and the tests: unit tests were cheap, and the people writing them understood how the units fit together. With AI in the loop, both sides of the trade-off hurt much more.
 
@@ -39,7 +39,7 @@ A component test is a black-box test of a component in isolation. In a nutshell:
 - **Focus on behavior:** care about what the component does, not about its internal method calls or structure.
 - **Realistic & lightweight:** more realistic than a unit test, but lighter than an end-to-end environment.
 
-![A component treated as a black box with varied input and output boundaries](https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/component_blackbox.png)
+![A component treated as a black box with varied input and output boundaries](https://raw.githubusercontent.com/hochgi/blog/master/img/component_blackbox.png)
 
 [Martin Fowler defines a component test](https://martinfowler.com/bliki/ComponentTest.html) as a test that limits its scope to a portion of the system, usually by driving it through internal code interfaces and using [test doubles](https://martinfowler.com/bliki/TestDouble.html) to isolate it from other components. That's the isolation part. The black-box part is what matters here: the test doesn't care how the component is built inside, only what goes in and what comes out.
 
@@ -65,7 +65,7 @@ Cons:
 - That throughput comes at the expense of resources. Running everything in parallel in the cloud costs money, and once you have enough components, running locally is not feasible at the level of parallelism that makes the speed gain worth it.
 - The tests work at the infra (wire/network) level, so handling low-level interactions gets verbose.
 
-![External component testing: the black-box component wired over external conduits to external fake dependencies](https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/component_external_testing.png)
+![External component testing: the black-box component wired over external conduits to external fake dependencies](https://raw.githubusercontent.com/hochgi/blog/master/img/component_external_testing.png)
 
 **Internal component testing** runs the component in-process, and fakes its boundary dependencies directly at the application seam.
 
@@ -82,11 +82,11 @@ Cons:
 - The code is not agnostic. It must be shaped in a certain way (hexagonal architecture, dependency injection at component boundaries, and the Goldilocks principle on dependency interfaces). More on that in the next section.
 - I couldn't find a TypeScript framework for this kind of probe-driven, in-process component testing. Standard mocking libraries like `vi.fn()` or Jest mocks only stub return values up front rather than letting you intercept, park, and race in-flight calls (or wrap an in-memory Postgres database), while wire-level tools like MSW or Testcontainers push you back into external-style protocol wiring. Hence the need for test-kit!
 
-![Internal component testing: the same component with modular plugs at its ports wired to an in-process test control panel and fake clock](https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/component_internal_testing.png)
+![Internal component testing: the same component with modular plugs at its ports wired to an in-process test control panel and fake clock](https://raw.githubusercontent.com/hochgi/blog/master/img/component_internal_testing.png)
 
 To be clear, both approaches are black-box from the test's point of view. The difference is where the fakes plug in. External tests fake the network, so the code can stay exactly as it is. Internal tests fake the dependency inside the process, so the component has to be built in a way that lets us inject those fakes. That's a real constraint, but it's also what makes internal tests fast, cheap, and expressive. So that's the approach test-kit is built for.
 
-![A testing pyramid with a thin base of unit tests, a huge component tests tier, a thin integration tests tier, and a small top of e2e / system tests](https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/testing_pyramid_component.png)
+![A testing pyramid with a thin base of unit tests, a huge component tests tier, a thin integration tests tier, and a small top of e2e / system tests](https://raw.githubusercontent.com/hochgi/blog/master/img/testing_pyramid_component.png)
 
 With component tests carrying most of the weight, unit tests shrink to the pure logic that really deserves them, and integration and e2e tests go back to being the few checks at the top.
 
@@ -124,7 +124,7 @@ There's one more question: where exactly should the boundary be? Internal compon
 - **Too thin:** the tests become verbose, because they have to deal with low-level constructs. They also become fragile, breaking when the wire format changes, even when that change is transparent to the component.
 - **Too fat:** the seams hide meaningful business logic behind opaque adapters, like logic for parsing, caching, buffering, retrying, or validating. That logic is no longer exercised, or observed, by the test.
 
-![Thin versus fat seam boundaries: a fragile tangled wall plate on the left, a thick opaque vault hiding logic on the right, and a balance scale between them](https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/component_goldilocks_boundary.png)
+![Thin versus fat seam boundaries: a fragile tangled wall plate on the left, a thick opaque vault hiding logic on the right, and a balance scale between them](https://raw.githubusercontent.com/hochgi/blog/master/img/component_goldilocks_boundary.png)
 
 Just right is a boundary that's fat enough to skip the protocol noise, but thin enough that the application logic stays inside the component, where the test can see it.
 
@@ -173,7 +173,7 @@ In test-kit, every boundary dependency gets a pair: an **adapter** and a **probe
 
 All the probed test doubles of a test are attached to a **Rig**. The rig owns their lifecycle, so the test can reset or close them together between tests, along with the clock they run on. Wire a component so that all its ports are satisfied by the rig's probed doubles, and the test controls every boundary it has.
 
-![A probed fake pair: the component wired into the adapter interface, with the probe mechanism behind it wired out the back to a test console](https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/component_probed_fake_pair.png)
+![A probed fake pair: the component wired into the adapter interface, with the probe mechanism behind it wired out the back to a test console](https://raw.githubusercontent.com/hochgi/blog/master/img/component_probed_fake_pair.png)
 
 Let's take a small order service. `OrderService.createOrder` loads the user, reserves stock for each item, charges the payment, and publishes an `order.confirmed` event. If the payment is declined, it releases the reserved stock. Its boundary dependencies are `IUserService`, `IInventoryService`, `IPaymentGateway` and `IEventBus`, all injected through the constructor.
 
