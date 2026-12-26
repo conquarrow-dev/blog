@@ -49,7 +49,7 @@ The nice thing is that this sits right where the pyramid trade-off hurts. A comp
 
 There are two ways to isolate a component, and both have different tradeoffs.
 
-**External component testing** runs the component in a container, and fakes its boundary dependencies at the wire/network level. Think of a fake HTTP server like [WireMock](https://www.wiremock.io/open-source?utm_source=blog.hochgi.com&utm_medium=referral) standing in for a downstream service, [LocalStack](https://www.localstack.cloud?utm_source=blog.hochgi.com&utm_medium=referral) to fake AWS services, or a real database in a container.
+**External component testing** runs the component in a container, and fakes its boundary dependencies at the wire/network level. Think of a fake HTTP server like [WireMock](https://www.wiremock.io/open-source) standing in for a downstream service, [LocalStack](https://www.localstack.cloud) to fake AWS services, or a real database in a container.
 
 Pros:
 

@@ -51,7 +51,7 @@ rest of the day running the verification tests, kind of defeats the
 purpose…</p>
 <p><img
 src="https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/testing_pyramid_classic.png"
-alt="The classic testing pyramid: a huge base of unit tests, a middle tier of integration tests, and a small top of e2e / system tests" /></p>
+alt="The classic testing pyramid: a huge base of unit tests, a middle tier of integration tests, and a small top of e2e / system tests" style="box-shadow: none; -webkit-box-shadow: none; background: transparent; border: none; padding: 0;" /></p>
 <p>This worked well when humans wrote the code and the tests. Unit tests
 were cheap to run, and the people writing them understood how the units
 fit together. With AI in the loop, both sides of the trade-off hurt
@@ -77,7 +77,7 @@ unit test, but lighter than an end-to-end environment.</li>
 </ul>
 <p><img
 src="https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/component_blackbox.png"
-alt="A component treated as a black box with varied input and output boundaries" /></p>
+alt="A component treated as a black box with varied input and output boundaries" style="box-shadow: none; -webkit-box-shadow: none; background: transparent; border: none; padding: 0;" /></p>
 <p><a href="https://martinfowler.com/bliki/ComponentTest.html">Martin
 Fowler defines a component test</a> as a test that limits its scope to a
 portion of the system, usually by driving it through internal code
@@ -98,10 +98,10 @@ tradeoffs.</p>
 <p><strong>External component testing</strong> runs the component in a
 container, and fakes its boundary dependencies at the wire/network
 level. Think of a fake HTTP server like <a
-href="https://www.wiremock.io/open-source?utm_source=blog.hochgi.com&amp;utm_medium=referral">WireMock</a>
-standing in for a downstream service, <a
-href="https://www.localstack.cloud?utm_source=blog.hochgi.com&amp;utm_medium=referral">LocalStack</a>
-to fake AWS services, or a real database in a container.</p>
+href="https://www.wiremock.io/open-source">WireMock</a> standing in for
+a downstream service, <a
+href="https://www.localstack.cloud">LocalStack</a> to fake AWS services,
+or a real database in a container.</p>
 <p>Pros:</p>
 <ul>
 <li>It tests the real thing, running as it would in production.</li>
@@ -128,7 +128,7 @@ low-level interactions gets verbose.</li>
 </ul>
 <p><img
 src="https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/component_external_testing.png"
-alt="External component testing: the black-box component wired over external conduits to external fake dependencies" /></p>
+alt="External component testing: the black-box component wired over external conduits to external fake dependencies" style="box-shadow: none; -webkit-box-shadow: none; background: transparent; border: none; padding: 0;" /></p>
 <p><strong>Internal component testing</strong> runs the component
 in-process, and fakes its boundary dependencies directly at the
 application seam.</p>
@@ -155,7 +155,7 @@ test-kit!</li>
 </ul>
 <p><img
 src="https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/component_internal_testing.png"
-alt="Internal component testing: the same component with modular plugs at its ports wired to an in-process test control panel and fake clock" /></p>
+alt="Internal component testing: the same component with modular plugs at its ports wired to an in-process test control panel and fake clock" style="box-shadow: none; -webkit-box-shadow: none; background: transparent; border: none; padding: 0;" /></p>
 <p>To be clear, both approaches are black-box from the test’s point of
 view. The difference is where the fakes plug in. External tests fake the
 network, so the code can stay exactly as it is. Internal tests fake the
@@ -165,7 +165,7 @@ what makes internal tests fast, cheap, and expressive. So that’s the
 approach test-kit is built for.</p>
 <p><img
 src="https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/testing_pyramid_component.png"
-alt="A testing pyramid with a thin base of unit tests, a huge component tests tier, a thin integration tests tier, and a small top of e2e / system tests" /></p>
+alt="A testing pyramid with a thin base of unit tests, a huge component tests tier, a thin integration tests tier, and a small top of e2e / system tests" style="box-shadow: none; -webkit-box-shadow: none; background: transparent; border: none; padding: 0;" /></p>
 <p>With component tests carrying most of the weight, unit tests shrink
 to the pure logic that really deserves them, and integration and e2e
 tests go back to being the few checks at the top.</p>
@@ -231,7 +231,7 @@ by the test.</li>
 </ul>
 <p><img
 src="https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/component_goldilocks_boundary.png"
-alt="Thin versus fat seam boundaries: a fragile tangled wall plate on the left, a thick opaque vault hiding logic on the right, and a balance scale between them" /></p>
+alt="Thin versus fat seam boundaries: a fragile tangled wall plate on the left, a thick opaque vault hiding logic on the right, and a balance scale between them" style="box-shadow: none; -webkit-box-shadow: none; background: transparent; border: none; padding: 0;" /></p>
 <p>Just right is a boundary that’s fat enough to skip the protocol
 noise, but thin enough that the application logic stays inside the
 component, where the test can see it.</p>
@@ -297,7 +297,7 @@ so that all its ports are satisfied by the rig’s probed doubles, and the
 test controls every boundary it has.</p>
 <p><img
 src="https://raw.githubusercontent.com/conquarrow-dev/blog/post-1-why-test-kit/img/component_probed_fake_pair.png"
-alt="A probed fake pair: the component wired into the adapter interface, with the probe mechanism behind it wired out the back to a test console" /></p>
+alt="A probed fake pair: the component wired into the adapter interface, with the probe mechanism behind it wired out the back to a test console" style="box-shadow: none; -webkit-box-shadow: none; background: transparent; border: none; padding: 0;" /></p>
 <p>Let’s take a small order service.
 <code>OrderService.createOrder</code> loads the user, reserves stock for
 each item, charges the payment, and publishes an
