@@ -108,7 +108,7 @@ Source: conquarrow, where SCENARIOS.md lives: [`write-spec`](https://github.com/
 - [ ] Gherkin does not replace it: "a diagram path with no scenario is still a path the test-author must cover"
 - [ ] Why sequence diagrams: message order, timing and failures between a component and its boundaries, exactly what probes can observe and control (callback to Post 1: order, timing, timeouts, failures)
 - [ ] How test-kit unlocked this: probes make every boundary call observable and controllable, so each diagram path can become a deterministic component test
-- [ ] [OPEN: your sentence was cut off after "which the test-author then uses to write the test-kit component tests according to". Finish the thought here]
+- [ ] Your emphasis (from chat): the spec-author outputs SCENARIOS.md with the mermaid sequence diagrams, which the test-author then uses to write the test-kit component tests according to those mermaid diagrams, exercising every `par`/`alt`/`opt`/... branch in its own pinned `it` test case
 
 Source material, verbatim from [conquarrow `docs/spec/online-turn-flow/SCENARIOS.md`, diagram 2](https://github.com/hochgi/conquarrow/blob/main/docs/spec/online-turn-flow/SCENARIOS.md) (example only; swap for the one you prefer):
 
